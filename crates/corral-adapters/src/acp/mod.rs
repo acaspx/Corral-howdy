@@ -1,0 +1,40 @@
+//! The Agent Client Protocol, Corral's side (M5, Spike S4, ADR-017). Corral is the ACP *client*:
+//! it opens a session with a CLI agent (Claude Code, Grok Build, Codex CLI, Gemini CLI, Devin)
+//! over the agent's stdio, sends it prompts and turns what it streams back into [`AcpUpdate`]s.
+//!
+//! The agent runs its own loop and tools, so it's only as gated as what Corral serves it. Until
+//! Corral serves an agent's file I/O and terminal through `ToolGateway` (TP-ACP-08, 09), it
+//! advertises neither, refuses those requests, and answers every permission request with
+//! "cancelled": the agent can't do anything Corral wasn't asked about (TP-ACP-11..14).
+
+mod rpc;
+mod session;
+
+pub use rpc::{MAX_LINE, RpcError};
+pub use session::{AcpSession, AcpUpdate, StopReason};
+
+/// What can go wrong talking to an ACP agent. Messages never carry secrets: an agent's own error
+/// message is untrusted text and is shown as such.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AcpError {
+    /// The agent closed its end, or exited.
+    #[error("the agent closed the connection")]
+    Closed,
+    /// The agent sent something that isn't the protocol.
+    #[error("the agent broke the protocol: {0}")]
+    Protocol(String),
+    /// The agent answered a request with an error.
+    #[error("the agent answered with an error ({code}): {message}")]
+    Agent {
+        /// The JSON-RPC error code.
+        code: i64,
+        /// The agent's message. Untrusted text.
+        message: String,
+    },
+    /// Writing to the agent failed.
+    #[error("couldn't write to the agent: {0}")]
+    Io(String),
+    /// A lock was poisoned by a panic elsewhere.
+    #[error("the session's state is poisoned")]
+    Poisoned,
+}

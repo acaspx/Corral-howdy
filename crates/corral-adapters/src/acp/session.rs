@@ -1,0 +1,271 @@
+//! An ACP session: the handshake, a prompt turn and its streamed updates, and cancel.
+
+use super::AcpError;
+use super::rpc::{Incoming, Reply, Rpc, RpcError};
+use corral_core::event::StepStatus;
+use futures_util::future::BoxFuture;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
+
+/// Something the agent streamed during a turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AcpUpdate {
+    /// More of the agent's answer. Untrusted text.
+    Text(String),
+    /// The agent's whole plan, in order: each step's title (untrusted) and status.
+    Plan(Vec<(String, StepStatus)>),
+    /// The agent started a tool call of its own. Untrusted title.
+    ToolCall {
+        /// The agent's ID for the call.
+        id: String,
+        /// What the agent says it's doing.
+        title: String,
+    },
+    /// The agent asked to run a tool, and Corral refused: it can't decide such requests yet.
+    PermissionRefused {
+        /// What the agent said it wanted to do. Untrusted.
+        title: String,
+    },
+    /// An update Corral couldn't read, skipped.
+    Skipped {
+        /// Its `sessionUpdate` kind, as the agent sent it.
+        kind: String,
+    },
+}
+
+/// Why a turn ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    /// The agent finished.
+    EndTurn,
+    /// It ran out of tokens.
+    MaxTokens,
+    /// It hit its limit on model requests.
+    MaxTurnRequests,
+    /// The model refused.
+    Refusal,
+    /// Corral cancelled it.
+    Cancelled,
+    /// A reason this version of the protocol crate doesn't know.
+    Other,
+}
+
+impl StopReason {
+    /// Reads the agent's `stopReason`. One this version of Corral doesn't know is `Other`.
+    fn parse(reason: &str) -> Self {
+        match reason {
+            "end_turn" => Self::EndTurn,
+            "max_tokens" => Self::MaxTokens,
+            "max_turn_requests" => Self::MaxTurnRequests,
+            "refusal" => Self::Refusal,
+            "cancelled" => Self::Cancelled,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// The protocol version Corral speaks.
+const PROTOCOL_VERSION: u64 = 1;
+
+/// An open session with an ACP agent.
+pub struct AcpSession {
+    rpc: Rpc,
+    id: String,
+}
+
+impl AcpSession {
+    /// Does the handshake over `read` and `write` (the agent's stdout and stdin) and opens a
+    /// session in `cwd`. What the agent streams arrives on the returned receiver.
+    pub async fn open<R, W>(
+        read: R,
+        write: W,
+        cwd: PathBuf,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<AcpUpdate>), AcpError>
+    where
+        R: AsyncRead + Send + Unpin + 'static,
+        W: AsyncWrite + Send + Unpin + 'static,
+    {
+        let (updates, received) = mpsc::unbounded_channel();
+        let rpc = Rpc::start(read, write, Arc::new(Client { updates }));
+        // Nothing served yet: no file reads or writes, no terminal (TP-ACP-11).
+        let initialized = rpc
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+                    "clientInfo": {"name": "Corral", "version": env!("CARGO_PKG_VERSION")}
+                }),
+            )
+            .await?;
+        if initialized.get("protocolVersion").and_then(Value::as_u64) != Some(PROTOCOL_VERSION) {
+            return Err(AcpError::Protocol(format!(
+                "the agent speaks protocol version {}, and Corral speaks {PROTOCOL_VERSION}",
+                initialized.get("protocolVersion").unwrap_or(&Value::Null)
+            )));
+        }
+        // No MCP servers: Corral's own MCP client is the only one (S3, R1).
+        let opened = rpc
+            .request("session/new", json!({"cwd": cwd, "mcpServers": []}))
+            .await?;
+        let Some(id) = opened.get("sessionId").and_then(Value::as_str) else {
+            return Err(AcpError::Protocol("session/new: no sessionId".into()));
+        };
+        Ok((
+            Self {
+                id: id.to_owned(),
+                rpc,
+            },
+            received,
+        ))
+    }
+
+    /// The agent's ID for this session.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Sends `text` as a prompt and waits for the turn to end. Its updates stream meanwhile.
+    pub async fn prompt(&self, text: &str) -> Result<StopReason, AcpError> {
+        let ended = self
+            .rpc
+            .request(
+                "session/prompt",
+                json!({"sessionId": self.id, "prompt": [{"type": "text", "text": text}]}),
+            )
+            .await?;
+        let Some(reason) = ended.get("stopReason").and_then(Value::as_str) else {
+            return Err(AcpError::Protocol("session/prompt: no stopReason".into()));
+        };
+        Ok(StopReason::parse(reason))
+    }
+
+    /// Asks the agent to stop the turn. It answers the prompt with `cancelled`.
+    pub async fn cancel(&self) -> Result<(), AcpError> {
+        self.rpc
+            .notify("session/cancel", json!({"sessionId": self.id}))
+            .await
+    }
+}
+
+/// Corral, as the agent sees it.
+struct Client {
+    updates: mpsc::UnboundedSender<AcpUpdate>,
+}
+
+impl Client {
+    fn send(&self, update: AcpUpdate) {
+        // The session was dropped: nobody is listening any more, and the agent is being stopped.
+        let _ = self.updates.send(update);
+    }
+
+    fn session_update(&self, params: &Value) {
+        let Some(update) = params.get("update") else {
+            self.send(AcpUpdate::Skipped {
+                kind: String::new(),
+            });
+            return;
+        };
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        match read_update(kind, update) {
+            Read::Update(update) => self.send(update),
+            Read::NotShown => {}
+            Read::Unreadable => self.send(AcpUpdate::Skipped {
+                kind: kind.to_owned(),
+            }),
+        }
+    }
+}
+
+enum Read {
+    Update(AcpUpdate),
+    /// A kind Corral knows and doesn't show (the agent's thoughts, its commands, its mode…).
+    NotShown,
+    /// A kind Corral doesn't know, or one it couldn't read.
+    Unreadable,
+}
+
+fn read_update(kind: &str, update: &Value) -> Read {
+    let text = |at: &str| {
+        update
+            .pointer(at)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    match kind {
+        "agent_message_chunk" => match (text("/content/type").as_deref(), text("/content/text")) {
+            (Some("text"), Some(said)) => Read::Update(AcpUpdate::Text(said)),
+            // Images, audio and resources aren't shown as text.
+            (Some(_), _) => Read::NotShown,
+            (None, _) => Read::Unreadable,
+        },
+        "plan" => {
+            let Some(entries) = update.get("entries").and_then(Value::as_array) else {
+                return Read::Unreadable;
+            };
+            let steps = entries
+                .iter()
+                .filter_map(|entry| {
+                    let title = entry.get("content")?.as_str()?.to_owned();
+                    let status = match entry.get("status").and_then(Value::as_str) {
+                        Some("in_progress") => StepStatus::InProgress,
+                        Some("completed") => StepStatus::Done,
+                        // Pending, or a status this version doesn't know: not shown as done.
+                        _ => StepStatus::Pending,
+                    };
+                    Some((title, status))
+                })
+                .collect();
+            Read::Update(AcpUpdate::Plan(steps))
+        }
+        "tool_call" => match (text("/toolCallId"), text("/title")) {
+            (Some(id), Some(title)) => Read::Update(AcpUpdate::ToolCall { id, title }),
+            _ => Read::Unreadable,
+        },
+        "user_message_chunk"
+        | "agent_thought_chunk"
+        | "tool_call_update"
+        | "plan_update"
+        | "plan_removed"
+        | "available_commands_update"
+        | "current_mode_update"
+        | "config_option_update"
+        | "session_info_update"
+        | "usage_update"
+        | "notice" => Read::NotShown,
+        _ => Read::Unreadable,
+    }
+}
+
+impl Incoming for Client {
+    fn notification(&self, method: &str, params: Value) {
+        if method == "session/update" {
+            self.session_update(&params);
+        }
+    }
+
+    fn request(self: Arc<Self>, method: String, params: Value) -> BoxFuture<'static, Reply> {
+        Box::pin(async move {
+            match method.as_str() {
+                // Corral can't decide these yet, so the answer is never "allow" (TP-ACP-13).
+                "session/request_permission" => {
+                    let title = params
+                        .pointer("/toolCall/title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    self.send(AcpUpdate::PermissionRefused { title });
+                    Ok(json!({"outcome": {"outcome": "cancelled"}}))
+                }
+                // Not advertised, so not served (TP-ACP-11).
+                _ => Err(RpcError::method_not_found(&method)),
+            }
+        })
+    }
+}
