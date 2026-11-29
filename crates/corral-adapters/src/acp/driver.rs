@@ -1,0 +1,180 @@
+//! A CLI agent as a Corral agent (TP-ACP-01..05): each run starts the agent in its own process
+//! group, opens an ACP session, sends the run's prompt and turns the turn into events. Stop sends
+//! `session/cancel`, gives the turn half of the grace period to end, then stops the process group
+//! with the other half (EV-STOP: 2 s). If even that overruns, the supervisor drops this future,
+//! and dropping the process kills its group.
+//!
+//! There's no dollar spend: a CLI agent bills its own plan. What it does with files and commands
+//! is gated only as far as the ACP session lets Corral see it (TP-ACP-06, 10).
+
+use super::process::{AgentCommand, AgentProcess, scrubbed_env};
+use super::session::{AcpSession, AcpUpdate, StopReason};
+use corral_core::event::{
+    EventBody, FailureReason, ModelDelta, ModelResponse, PlanStep, PlanUpdated, RunCompleted,
+    RunFailed,
+};
+use corral_core::supervisor::{CancelToken, EventSink, RunDriver, RunFuture, RunRequest};
+use std::time::Duration;
+
+/// Runs one ACP agent.
+pub struct AcpDriver {
+    command: AgentCommand,
+    grace: Duration,
+}
+
+impl AcpDriver {
+    /// The agent `command` starts, stopped within 2 s.
+    pub fn new(command: AgentCommand) -> Self {
+        Self {
+            command,
+            grace: Duration::from_secs(2),
+        }
+    }
+
+    /// The same, stopped within `grace`.
+    #[must_use]
+    pub fn with_grace(mut self, grace: Duration) -> Self {
+        self.grace = grace;
+        self
+    }
+}
+
+impl RunDriver for AcpDriver {
+    fn run(&self, request: RunRequest, sink: EventSink, cancel: CancelToken) -> RunFuture {
+        let (command, grace) = (self.command.clone(), self.grace);
+        Box::pin(async move { drive(command, grace, request.prompt, sink, cancel).await })
+    }
+}
+
+async fn drive(
+    command: AgentCommand,
+    grace: Duration,
+    prompt: String,
+    sink: EventSink,
+    cancel: CancelToken,
+) {
+    let env = scrubbed_env(&command, std::env::vars());
+    let (mut process, stdout, stdin) = match AgentProcess::spawn(&command, env) {
+        Ok(started) => started,
+        Err(e) => {
+            fail(
+                &sink,
+                FailureReason::Adapter,
+                format!("The agent didn't start: {e}"),
+            );
+            return;
+        }
+    };
+    let opened = tokio::select! {
+        opened = AcpSession::open(stdout, stdin, command.cwd.clone()) => opened,
+        () = cancel.cancelled() => {
+            process.stop(grace).await;
+            return;
+        }
+    };
+    let (session, mut updates) = match opened {
+        Ok(opened) => opened,
+        Err(e) => {
+            fail(
+                &sink,
+                FailureReason::Adapter,
+                format!("The agent didn't open a session: {e}"),
+            );
+            process.stop(grace).await;
+            return;
+        }
+    };
+    let mut text = String::new();
+    let turn = session.prompt(&prompt);
+    tokio::pin!(turn);
+    let ended = loop {
+        tokio::select! {
+            ended = &mut turn => break Some(ended),
+            Some(update) = updates.recv() => {
+                if !forward(&sink, update, &mut text) {
+                    break None;
+                }
+            }
+            () = cancel.cancelled() => {
+                if let Err(e) = session.cancel().await {
+                    eprintln!("corral: couldn't ask an ACP agent to cancel; stopping it: {e}");
+                }
+                // The turn ending, or not, decides nothing: the run is cancelled either way.
+                let _ = tokio::time::timeout(grace / 2, &mut turn).await;
+                break None;
+            }
+        }
+    };
+    while let Ok(update) = updates.try_recv() {
+        if !forward(&sink, update, &mut text) {
+            break;
+        }
+    }
+    process.stop(grace / 2).await;
+    match ended {
+        // Cancelled, or the log refused an event: the supervisor closes the run out.
+        None => {}
+        Some(Ok(StopReason::EndTurn)) => {
+            let answered = sink
+                .emit(EventBody::ModelResponse(ModelResponse {
+                    text,
+                    finish_reason: Some("end_turn".into()),
+                }))
+                .is_ok();
+            if answered {
+                // The run is over either way; a refused event is the log's to report.
+                let _ = sink.emit(EventBody::RunCompleted(RunCompleted { summary: None }));
+            }
+        }
+        Some(Ok(StopReason::Cancelled)) if cancel.is_cancelled() => {}
+        Some(Ok(reason)) => fail(
+            &sink,
+            FailureReason::Provider,
+            format!("The agent stopped: {}", said(reason)),
+        ),
+        Some(Err(e)) => fail(
+            &sink,
+            FailureReason::Adapter,
+            format!("The agent's session broke: {e}"),
+        ),
+    }
+}
+
+/// Turns an update into an event. False when the log refused it.
+fn forward(sink: &EventSink, update: AcpUpdate, text: &mut String) -> bool {
+    match update {
+        AcpUpdate::Text(more) => {
+            text.push_str(&more);
+            sink.emit(EventBody::ModelDelta(ModelDelta { text: more }))
+                .is_ok()
+        }
+        AcpUpdate::Plan(steps) => {
+            let steps = steps
+                .into_iter()
+                .map(|(title, status)| PlanStep { title, status })
+                .collect();
+            sink.emit(EventBody::PlanUpdated(PlanUpdated { steps }))
+                .is_ok()
+        }
+        // Shown on the card once permissions go through checkpoints (TP-ACP-09, 10).
+        AcpUpdate::ToolCall { .. }
+        | AcpUpdate::PermissionRefused { .. }
+        | AcpUpdate::Skipped { .. } => true,
+    }
+}
+
+fn said(reason: StopReason) -> &'static str {
+    match reason {
+        StopReason::EndTurn => "it finished",
+        StopReason::MaxTokens => "it ran out of tokens",
+        StopReason::MaxTurnRequests => "it reached its limit on model requests",
+        StopReason::Refusal => "the model refused",
+        StopReason::Cancelled => "it cancelled the turn itself",
+        StopReason::Other => "for a reason Corral doesn't know",
+    }
+}
+
+fn fail(sink: &EventSink, reason: FailureReason, message: String) {
+    // The run is over either way; a refused event is the log's to report.
+    let _ = sink.emit(EventBody::RunFailed(RunFailed { reason, message }));
+}

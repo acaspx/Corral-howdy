@@ -16,7 +16,7 @@ corral-secrets = { path = "../corral-secrets" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { version = "1", features = ["rt", "sync", "time", "macros", "io-util"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "io-util", "process"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 bytes = "1"
 # HTTPS to model providers. native-tls is Security.framework on macOS (the system trust store,
@@ -37,6 +37,13 @@ ts-rs = { version = "12.0.1", optional = true }
 ts = ["dep:ts-rs"]
 # Test hooks (a fixed sign-in nonce), only for this crate's own tests: never in the app.
 test-support = []
+
+# A fake ACP agent for this crate's process tests (TP-ACP-01..05). Never built into the app.
+[[bin]]
+name = "corral-fake-acp-agent"
+path = "src/bin/corral-fake-acp-agent.rs"
+required-features = ["test-support"]
+test = false
 
 [dev-dependencies]
 corral-adapters = { path = ".", features = ["test-support"] }
