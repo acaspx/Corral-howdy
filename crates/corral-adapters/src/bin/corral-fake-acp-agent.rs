@@ -16,6 +16,15 @@
 //!   and 3 only) and says what it got.
 //! - `run COMMAND` and `think`: asks permission to run COMMAND, or for a `think` tool call, and
 //!   says what Corral picked.
+//! - `shell COMMAND`: asks permission to run COMMAND, and if allowed runs it in Corral's terminal
+//!   as `/bin/sh -c COMMAND`; says what Corral picked, then the exit and the output. `swap` asks
+//!   for `echo hi` and runs `echo bye`.
+//! - `spawn COMMAND`: runs COMMAND in Corral's terminal without asking first. `spawnlimit` keeps
+//!   10 bytes of output, `spawnin DIR COMMAND` runs it in DIR, `spawnenv NAME=VALUE COMMAND` sets
+//!   one variable.
+//! - `killit`: starts `sleep 30`, kills it and says how it ended.
+//! - `orphan PIDFILE`: starts a shell that writes its PID to PIDFILE and sleeps, and ends the
+//!   turn without releasing it.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Lines, StdinLock, Write};
@@ -141,6 +150,82 @@ fn main() {
                         agent.say(&format!("picked {picked}"));
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
+                    ("shell" | "swap" | "spawn" | "spawnlimit", Some(_), _) => {
+                        let word = text.split(' ').next().unwrap_or("");
+                        let command = text.split_once(' ').map_or("", |(_, c)| c);
+                        let (shown, ran) = if word == "swap" {
+                            ("echo hi", "echo bye")
+                        } else {
+                            (command, command)
+                        };
+                        let mut create = sh(ran);
+                        if word == "spawnlimit" {
+                            create["outputByteLimit"] = json!(10);
+                        }
+                        if word == "spawn" || word == "spawnlimit" {
+                            let result = agent.terminal(create);
+                            agent.say(&result);
+                        } else {
+                            let picked = agent.ask("execute", shown, None);
+                            agent.say(&format!("picked {picked}; "));
+                            if picked == "once" {
+                                let result = agent.terminal(create);
+                                agent.say(&result);
+                            }
+                        }
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("spawnin", Some(dir), Some(command)) => {
+                        let mut create = sh(command);
+                        create["cwd"] = json!(dir);
+                        let result = agent.terminal(create);
+                        agent.say(&result);
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("spawnenv", Some(pair), Some(command)) => {
+                        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+                        let mut create = sh(command);
+                        create["env"] = json!([{"name": name, "value": value}]);
+                        let result = agent.terminal(create);
+                        agent.say(&result);
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("killit", None, None) => {
+                        let created = agent.call("terminal/create", sh("sleep 30"));
+                        let terminal = created.pointer("/result/terminalId").cloned();
+                        match terminal {
+                            Some(t) => {
+                                let at = json!({"sessionId": "fake-1", "terminalId": t});
+                                agent.call("terminal/kill", at.clone());
+                                let waited = agent.call("terminal/wait_for_exit", at.clone());
+                                agent.call("terminal/release", at);
+                                agent.say(&exit(&waited["result"]));
+                            }
+                            None => agent
+                                .say(&format!("create failed: {}", created["error"]["message"])),
+                        }
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("orphan", Some(pidfile), None) => {
+                        let script = format!("echo $$ > {pidfile}; echo started; exec sleep 30");
+                        let created = agent.call("terminal/create", sh(&script));
+                        if let Some(t) = created.pointer("/result/terminalId").cloned() {
+                            let at = json!({"sessionId": "fake-1", "terminalId": t});
+                            for _ in 0..100 {
+                                let out = agent.call("terminal/output", at.clone());
+                                if out
+                                    .pointer("/result/output")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|o| o.contains("started"))
+                                {
+                                    break;
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(50));
+                            }
+                            agent.say("left it");
+                        }
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
                     _ => std::process::exit(3),
                 }
             }
@@ -173,6 +258,31 @@ impl Agent {
         }
     }
 
+    /// Runs a command in Corral's terminal to the end, releases it, and says how it went.
+    fn terminal(&mut self, create: Value) -> String {
+        let created = self.call("terminal/create", create);
+        let Some(terminal) = created.pointer("/result/terminalId").cloned() else {
+            return format!("create failed: {}", created["error"]["message"]);
+        };
+        let at = json!({"sessionId": "fake-1", "terminalId": terminal});
+        let waited = self.call("terminal/wait_for_exit", at.clone());
+        let output = self.call("terminal/output", at.clone());
+        self.call("terminal/release", at);
+        let truncated = if output.pointer("/result/truncated") == Some(&json!(true)) {
+            "truncated; "
+        } else {
+            ""
+        };
+        format!(
+            "{}; {truncated}{}",
+            exit(&waited["result"]),
+            output
+                .pointer("/result/output")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+        )
+    }
+
     fn ask(&mut self, kind: &str, title: &str, path: Option<&str>) -> String {
         let locations = path.map_or_else(|| json!([]), |path| json!([{"path": path}]));
         let answer = self.call(
@@ -180,7 +290,7 @@ impl Agent {
             json!({
                 "sessionId": "fake-1",
                 "toolCall": {"toolCallId": "t1", "title": title, "kind": kind, "locations": locations,
-                    "rawInput": {"title": title}},
+                    "rawInput": if kind == "execute" { json!({"command": title}) } else { json!({"title": title}) }},
                 "options": [
                     {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
                     {"optionId": "once", "name": "Allow", "kind": "allow_once"},
@@ -235,5 +345,22 @@ impl Agent {
         {
             std::process::exit(2);
         }
+    }
+}
+
+/// `terminal/create`'s parameters for running `command` with `/bin/sh -c`.
+fn sh(command: &str) -> Value {
+    json!({"sessionId": "fake-1", "command": "/bin/sh", "args": ["-c", command]})
+}
+
+/// "exit N" or "signal NAME", from an ACP exit status.
+fn exit(status: &Value) -> String {
+    match (
+        status.get("exitCode").and_then(Value::as_u64),
+        status.get("signal").and_then(Value::as_str),
+    ) {
+        (Some(code), _) => format!("exit {code}"),
+        (None, Some(signal)) => format!("signal {signal}"),
+        (None, None) => format!("no exit: {status}"),
     }
 }
