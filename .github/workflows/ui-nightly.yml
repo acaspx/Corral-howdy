@@ -3,7 +3,7 @@
 # - proof: can this runner run a macOS UI test, in a window and in a non-activating panel like the
 #   corral's (native/CorralUIProof)? It could, on 2026-11-27. It stays first, so a runner that
 #   loses UI automation shows up as that, not as a broken journey.
-# - journeys: J0 on the bundled e2e app (`--features native,e2e`: scripted fake providers, keys in
+# - journeys: J0 and J1 on the bundled e2e app (`--features native,e2e`: scripted fake providers, keys in
 #   memory, no network), driven by XCUITest (native/CorralE2E). The same job checks that a release
 #   build doesn't carry the e2e build (scripts/ci/no_e2e_in_release.sh), and that the check
 #   catches the e2e build it just made.
@@ -93,7 +93,7 @@ jobs:
           retention-days: 14
 
   journeys:
-    name: J0 on the bundled e2e app (XCUITest), and the release check
+    name: J0 and J1 on the bundled e2e app (XCUITest), and the release check
     needs: proof
     runs-on: macos-26
     timeout-minutes: 60
@@ -163,7 +163,7 @@ jobs:
         working-directory: native/CorralE2E
         run: xcodegen generate
 
-      - name: J0 on the bundled app
+      - name: J0 and J1 on the bundled app
         working-directory: native/CorralE2E
         run: |
           xcodebuild test \
