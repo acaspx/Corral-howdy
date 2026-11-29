@@ -1,8 +1,8 @@
 //! An ACP agent through Corral's gate (Spike S4 steps 3 and 4; TP-ACP-08, 09). Corral serves the
 //! agent's file reads and writes, so they go through `ToolRunner`: the agent's policy, a
 //! checkpoint when it asks, and the sandbox. A permission request is a gated call too, classed by
-//! the agent's own kind for it, and is answered only with a one-time option. An approval covers
-//! the permission; the write that follows is decided again, on its exact path and contents.
+//! the agent's own kind for it, and is answered only with a one-time option. An approved edit
+//! covers the one write it announced, to exactly that path (TP-POL-13); any other write asks.
 #![cfg(all(unix, feature = "test-support"))]
 
 use corral_adapters::acp::{AcpDriver, AgentCommand, permission_tools};
@@ -207,6 +207,14 @@ impl World {
             .collect()
     }
 
+    /// How many checkpoints opened.
+    fn opened(&self) -> usize {
+        self.bodies()
+            .iter()
+            .filter(|b| matches!(b, EventBody::CheckpointOpened(_)))
+            .count()
+    }
+
     fn path(&self, name: &str) -> String {
         self.root.join(name).to_str().expect("utf-8").to_owned()
     }
@@ -250,19 +258,17 @@ async fn tp_acp_08_a_read_outside_the_agents_folder_is_refused() {
 }
 
 #[tokio::test]
-async fn tp_acp_09_an_approved_edit_is_allowed_once_and_its_write_is_decided_again() {
+async fn tp_acp_09_an_approved_edit_is_allowed_once_and_its_write_doesnt_ask_again() {
     let w = world("write");
     let target = w.path("plan.md");
     w.deploy(&format!("write {target} hello"));
     let permission = w.checkpoint(1).await;
-    w.approve(&permission);
-    let write = w.checkpoint(2).await;
     assert!(
-        write.detail.contains("plan.md"),
-        "the write's checkpoint shows its path: {}",
-        write.detail
+        permission.detail.contains("plan.md"),
+        "the checkpoint shows the path: {}",
+        permission.detail
     );
-    w.approve(&write);
+    w.approve(&permission);
     w.done().await;
     assert_eq!(
         w.said(),
@@ -277,6 +283,7 @@ async fn tp_acp_09_an_approved_edit_is_allowed_once_and_its_write_is_decided_aga
             ("fs.write".to_owned(), ActionClass::WriteLocal)
         ]
     );
+    assert_eq!(w.opened(), 1, "one checkpoint for one edit");
 }
 
 #[tokio::test]
@@ -296,16 +303,40 @@ async fn tp_acp_09_a_denied_edit_is_rejected_and_nothing_is_written() {
 }
 
 #[tokio::test]
-async fn tp_acp_09_a_write_denied_after_its_permission_doesnt_happen() {
-    let w = world("deny-write");
+async fn tp_acp_09_a_write_to_another_path_than_approved_asks_and_can_be_denied() {
+    let w = world("sneak");
+    let shown = w.path("plan.md");
+    let other = w.path("other.md");
+    w.deploy(&format!("sneak {shown} {other} hello"));
+    w.approve(&w.checkpoint(1).await);
+    let write = w.checkpoint(2).await;
+    assert!(
+        write.detail.contains("other.md"),
+        "the write's checkpoint shows its own path: {}",
+        write.detail
+    );
+    w.deny(&write);
+    w.done().await;
+    let said = w.said();
+    assert!(said.starts_with("picked once; write failed:"), "{said}");
+    assert!(!std::path::Path::new(&other).exists());
+    assert!(!std::path::Path::new(&shown).exists());
+}
+
+#[tokio::test]
+async fn tp_acp_09_an_approved_edit_covers_one_write_only() {
+    let w = world("twice");
     let target = w.path("plan.md");
-    w.deploy(&format!("write {target} hello"));
+    w.deploy(&format!("twice {target} hello"));
     w.approve(&w.checkpoint(1).await);
     w.deny(&w.checkpoint(2).await);
     w.done().await;
     let said = w.said();
-    assert!(said.starts_with("picked once; write failed:"), "{said}");
-    assert!(!std::path::Path::new(&target).exists());
+    assert!(
+        said.starts_with("picked once; wrote; write failed:"),
+        "{said}"
+    );
+    assert_eq!(std::fs::read_to_string(&target).expect("written"), "hello");
 }
 
 #[tokio::test]
