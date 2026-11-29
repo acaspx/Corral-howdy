@@ -28,16 +28,27 @@ struct Agent {
 
 fn main() {
     let pidfile = std::env::args().skip_while(|a| a != "--pidfile").nth(1);
-    let mut agent = Agent { lines: std::io::stdin().lock().lines(), out: std::io::stdout(), next: 900 };
+    let mut agent = Agent {
+        lines: std::io::stdin().lock().lines(),
+        out: std::io::stdout(),
+        next: 900,
+    };
     let mut waiting: Option<(Value, bool)> = None;
     while let Some(Ok(line)) = agent.lines.next() {
-        let Ok(message) = serde_json::from_str::<Value>(&line) else { return };
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            return;
+        };
         let id = message.get("id").cloned().unwrap_or(Value::Null);
         match message.get("method").and_then(Value::as_str).unwrap_or("") {
-            "initialize" => agent.reply(&id, json!({"protocolVersion": 1, "agentCapabilities": {}})),
+            "initialize" => {
+                agent.reply(&id, json!({"protocolVersion": 1, "agentCapabilities": {}}))
+            }
             "session/new" => agent.reply(&id, json!({"sessionId": "fake-1"})),
             "session/prompt" => {
-                let text = message.pointer("/params/prompt/0/text").and_then(Value::as_str).unwrap_or("");
+                let text = message
+                    .pointer("/params/prompt/0/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 let mut words = text.splitn(3, ' ');
                 match (words.next().unwrap_or(""), words.next(), words.next()) {
                     ("hello", None, None) => {
@@ -46,7 +57,8 @@ fn main() {
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
                     ("env", None, None) => {
-                        let mut names: Vec<String> = std::env::vars().map(|(name, _)| name).collect();
+                        let mut names: Vec<String> =
+                            std::env::vars().map(|(name, _)| name).collect();
                         names.sort();
                         agent.say(&names.join(","));
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
@@ -89,15 +101,20 @@ fn main() {
                             params["limit"] = json!(2);
                         }
                         let read = agent.call("fs/read_text_file", params);
-                        agent.say(&match (read.get("error"), read.pointer("/result/content")) {
-                            (Some(error), _) => format!("read failed: {} {}", error["code"], error["message"]),
-                            (None, Some(Value::String(content))) => content.clone(),
-                            (None, _) => "read nothing".to_owned(),
-                        });
+                        agent.say(
+                            &match (read.get("error"), read.pointer("/result/content")) {
+                                (Some(error), _) => {
+                                    format!("read failed: {} {}", error["code"], error["message"])
+                                }
+                                (None, Some(Value::String(content))) => content.clone(),
+                                (None, _) => "read nothing".to_owned(),
+                            },
+                        );
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
                     ("run", Some(first), rest) => {
-                        let command = rest.map_or_else(|| first.to_owned(), |rest| format!("{first} {rest}"));
+                        let command =
+                            rest.map_or_else(|| first.to_owned(), |rest| format!("{first} {rest}"));
                         let picked = agent.ask("execute", &command, None);
                         agent.say(&format!("picked {picked}"));
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
@@ -143,10 +160,15 @@ impl Agent {
                 ]
             }),
         );
-        match answer.pointer("/result/outcome/outcome").and_then(Value::as_str) {
-            Some("selected") => {
-                answer.pointer("/result/outcome/optionId").and_then(Value::as_str).unwrap_or("?").to_owned()
-            }
+        match answer
+            .pointer("/result/outcome/outcome")
+            .and_then(Value::as_str)
+        {
+            Some("selected") => answer
+                .pointer("/result/outcome/optionId")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned(),
             Some(other) => other.to_owned(),
             None => format!("error {}", answer["error"]),
         }
@@ -158,7 +180,9 @@ impl Agent {
         let id = self.next;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
         while let Some(Ok(line)) = self.lines.next() {
-            let Ok(message) = serde_json::from_str::<Value>(&line) else { break };
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                break;
+            };
             if message.get("method").is_none() && message.get("id") == Some(&json!(id)) {
                 return message;
             }
@@ -176,7 +200,10 @@ impl Agent {
     }
 
     fn send(&mut self, message: &Value) {
-        if writeln!(self.out, "{message}").and_then(|()| self.out.flush()).is_err() {
+        if writeln!(self.out, "{message}")
+            .and_then(|()| self.out.flush())
+            .is_err()
+        {
             std::process::exit(2);
         }
     }
