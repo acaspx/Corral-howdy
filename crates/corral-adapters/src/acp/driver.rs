@@ -7,19 +7,24 @@
 //! There's no dollar spend: a CLI agent bills its own plan. What it does with files and commands
 //! is gated only as far as the ACP session lets Corral see it (TP-ACP-06, 10).
 
+use super::host::{AcpHost, Gated, Refusing};
 use super::process::{AgentCommand, AgentProcess, scrubbed_env};
 use super::session::{AcpSession, AcpUpdate, StopReason};
+use crate::agent::ToolSetup;
 use corral_core::event::{
     EventBody, FailureReason, ModelDelta, ModelResponse, PlanStep, PlanUpdated, RunCompleted,
     RunFailed,
 };
 use corral_core::supervisor::{CancelToken, EventSink, RunDriver, RunFuture, RunRequest};
+use corral_tools::ToolRunner;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Runs one ACP agent.
 pub struct AcpDriver {
     command: AgentCommand,
     grace: Duration,
+    tools: Option<ToolSetup>,
 }
 
 impl AcpDriver {
@@ -28,7 +33,18 @@ impl AcpDriver {
         Self {
             command,
             grace: Duration::from_secs(2),
+            tools: None,
         }
+    }
+
+    /// The same, with Corral serving the agent's files and deciding its permission requests
+    /// through `tools`: its policy, its gateway (`fs.read`, `fs.write` and
+    /// [`super::permission_tools`]) and the checkpoint desk. Each run gets a fresh gate
+    /// (TP-POL-04).
+    #[must_use]
+    pub fn with_tools(mut self, tools: ToolSetup) -> Self {
+        self.tools = Some(tools);
+        self
     }
 
     /// The same, stopped within `grace`.
@@ -42,7 +58,26 @@ impl AcpDriver {
 impl RunDriver for AcpDriver {
     fn run(&self, request: RunRequest, sink: EventSink, cancel: CancelToken) -> RunFuture {
         let (command, grace) = (self.command.clone(), self.grace);
-        Box::pin(async move { drive(command, grace, request.prompt, sink, cancel).await })
+        let host: Arc<dyn AcpHost> = match &self.tools {
+            Some(tools) => {
+                let files = tools.gateway.class_of("fs.read").is_some()
+                    && tools.gateway.class_of("fs.write").is_some();
+                let runner = ToolRunner::new(
+                    tools.policy.clone(),
+                    Arc::clone(&tools.gateway),
+                    Arc::clone(&tools.desk),
+                    Arc::clone(&tools.ids),
+                );
+                Arc::new(Gated::new(
+                    Arc::new(runner),
+                    sink.clone(),
+                    cancel.clone(),
+                    files,
+                ))
+            }
+            None => Arc::new(Refusing),
+        };
+        Box::pin(async move { drive(command, grace, request.prompt, sink, cancel, host).await })
     }
 }
 
@@ -52,6 +87,7 @@ async fn drive(
     prompt: String,
     sink: EventSink,
     cancel: CancelToken,
+    host: Arc<dyn AcpHost>,
 ) {
     let env = scrubbed_env(&command, std::env::vars());
     let (mut process, stdout, stdin) = match AgentProcess::spawn(&command, env) {
@@ -66,7 +102,7 @@ async fn drive(
         }
     };
     let opened = tokio::select! {
-        opened = AcpSession::open(stdout, stdin, command.cwd.clone()) => opened,
+        opened = AcpSession::open_with(stdout, stdin, command.cwd.clone(), host) => opened,
         () = cancel.cancelled() => {
             process.stop(grace).await;
             return;

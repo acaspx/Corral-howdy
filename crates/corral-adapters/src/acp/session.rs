@@ -1,6 +1,7 @@
 //! An ACP session: the handshake, a prompt turn and its streamed updates, and cancel.
 
 use super::AcpError;
+use super::host::{AcpHost, PermissionAsk, Permit, Refusing};
 use super::rpc::{Incoming, Reply, Rpc, RpcError};
 use corral_core::event::StepStatus;
 use futures_util::future::BoxFuture;
@@ -78,7 +79,8 @@ pub struct AcpSession {
 
 impl AcpSession {
     /// Does the handshake over `read` and `write` (the agent's stdout and stdin) and opens a
-    /// session in `cwd`. What the agent streams arrives on the returned receiver.
+    /// session in `cwd`, serving nothing and permitting nothing. What the agent streams arrives
+    /// on the returned receiver.
     pub async fn open<R, W>(
         read: R,
         write: W,
@@ -88,15 +90,31 @@ impl AcpSession {
         R: AsyncRead + Send + Unpin + 'static,
         W: AsyncWrite + Send + Unpin + 'static,
     {
+        Self::open_with(read, write, cwd, Arc::new(Refusing)).await
+    }
+
+    /// The same, with `host` deciding what Corral serves the agent.
+    pub async fn open_with<R, W>(
+        read: R,
+        write: W,
+        cwd: PathBuf,
+        host: Arc<dyn AcpHost>,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<AcpUpdate>), AcpError>
+    where
+        R: AsyncRead + Send + Unpin + 'static,
+        W: AsyncWrite + Send + Unpin + 'static,
+    {
         let (updates, received) = mpsc::unbounded_channel();
-        let rpc = Rpc::start(read, write, Arc::new(Client { updates }));
-        // Nothing served yet: no file reads or writes, no terminal (TP-ACP-11).
+        let files = host.serves_files();
+        let rpc = Rpc::start(read, write, Arc::new(Client { updates, host }));
+        // Files only when the host serves them through the gate; never the terminal yet
+        // (TP-ACP-08, 11).
         let initialized = rpc
             .request(
                 "initialize",
                 json!({
                     "protocolVersion": PROTOCOL_VERSION,
-                    "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+                    "clientCapabilities": {"fs": {"readTextFile": files, "writeTextFile": files}, "terminal": false},
                     "clientInfo": {"name": "Corral", "version": env!("CARGO_PKG_VERSION")}
                 }),
             )
@@ -154,6 +172,7 @@ impl AcpSession {
 /// Corral, as the agent sees it.
 struct Client {
     updates: mpsc::UnboundedSender<AcpUpdate>,
+    host: Arc<dyn AcpHost>,
 }
 
 impl Client {
@@ -253,19 +272,99 @@ impl Incoming for Client {
     fn request(self: Arc<Self>, method: String, params: Value) -> BoxFuture<'static, Reply> {
         Box::pin(async move {
             match method.as_str() {
-                // Corral can't decide these yet, so the answer is never "allow" (TP-ACP-13).
-                "session/request_permission" => {
-                    let title = params
-                        .pointer("/toolCall/title")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    self.send(AcpUpdate::PermissionRefused { title });
-                    Ok(json!({"outcome": {"outcome": "cancelled"}}))
+                "session/request_permission" => Ok(self.permission(&params).await),
+                "fs/read_text_file" if self.host.serves_files() => {
+                    let path = string(&params, "path")?;
+                    let text = self.host.read(path).await?;
+                    let line = params.get("line").and_then(Value::as_u64);
+                    let limit = params.get("limit").and_then(Value::as_u64);
+                    Ok(json!({"content": lines(&text, line, limit)}))
+                }
+                "fs/write_text_file" if self.host.serves_files() => {
+                    let path = string(&params, "path")?;
+                    let content = string(&params, "content")?;
+                    self.host.write(path, content).await?;
+                    Ok(json!({}))
                 }
                 // Not advertised, so not served (TP-ACP-11).
                 _ => Err(RpcError::method_not_found(&method)),
             }
         })
     }
+}
+
+impl Client {
+    /// Decides a permission request through the host, and answers with a one-time option only:
+    /// "allow for the rest of the run" is Corral's own grant, never the agent's (TP-ACP-09).
+    async fn permission(&self, params: &Value) -> Value {
+        let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
+        let field = |name: &str| {
+            call.get(name)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned()
+        };
+        let ask = PermissionAsk {
+            kind: field("kind"),
+            title: field("title"),
+            locations: call
+                .get("locations")
+                .and_then(Value::as_array)
+                .map(|all| {
+                    all.iter()
+                        .filter_map(|l| l.get("path")?.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            input: call.get("rawInput").cloned().unwrap_or(Value::Null),
+        };
+        let title = ask.title.clone();
+        let option = |kind: &str| {
+            params
+                .get("options")
+                .and_then(Value::as_array)?
+                .iter()
+                .find(|o| o.get("kind").and_then(Value::as_str) == Some(kind))?
+                .get("optionId")
+                .cloned()
+        };
+        let picked = match self.host.permit(ask).await {
+            // An agent that offers no one-time allow gets a refusal.
+            Permit::Once => option("allow_once")
+                .map(|id| (id, true))
+                .or_else(|| option("reject_once").map(|id| (id, false))),
+            Permit::Reject => option("reject_once").map(|id| (id, false)),
+            Permit::Cancel => None,
+        };
+        match picked {
+            Some((id, true)) => json!({"outcome": {"outcome": "selected", "optionId": id}}),
+            Some((id, false)) => {
+                self.send(AcpUpdate::PermissionRefused { title });
+                json!({"outcome": {"outcome": "selected", "optionId": id}})
+            }
+            None => {
+                self.send(AcpUpdate::PermissionRefused { title });
+                json!({"outcome": {"outcome": "cancelled"}})
+            }
+        }
+    }
+}
+
+fn string(params: &Value, name: &str) -> Result<String, RpcError> {
+    params
+        .get(name)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| RpcError::invalid_params(&format!("no {name}")))
+}
+
+/// Lines `line` (from 1) onward, at most `limit` of them, as ACP's read asks; the whole text
+/// when neither is given.
+fn lines(text: &str, line: Option<u64>, limit: Option<u64>) -> String {
+    if line.is_none() && limit.is_none() {
+        return text.to_owned();
+    }
+    let skip = usize::try_from(line.unwrap_or(1).saturating_sub(1)).unwrap_or(usize::MAX);
+    let take = limit.map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
+    text.split_inclusive('\n').skip(skip).take(take).collect()
 }

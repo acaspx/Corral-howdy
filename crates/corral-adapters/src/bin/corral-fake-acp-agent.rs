@@ -1,6 +1,6 @@
-//! A fake ACP agent for Corral's tests (TP-ACP-01..05): it speaks just enough of the Agent Client
-//! Protocol over stdio to be launched, prompted, cancelled and killed. Built only with the
-//! `test-support` feature; never shipped.
+//! A fake ACP agent for Corral's tests (TP-ACP-01..05, 08, 09): it speaks just enough of the Agent
+//! Client Protocol over stdio to be launched, prompted, cancelled and killed, and to ask Corral
+//! for permission and for its files. Built only with the `test-support` feature; never shipped.
 //!
 //! What it does depends on the prompt:
 //! - `hello`: streams "Hi " and "there", then ends the turn.
@@ -9,51 +9,65 @@
 //! - `stubborn`: starts a shell that ignores SIGTERM (its PID goes to the `--pidfile` given on the
 //!   command line), then ignores `session/cancel`.
 //! - `exit`: exits mid-turn.
+//! - `write PATH TEXT`: asks permission to edit PATH (offering allow and reject, once and
+//!   always), and if allowed writes TEXT there through `fs/write_text_file`. It says which option
+//!   Corral picked, then what happened.
+//! - `read PATH` and `readpart PATH`: reads PATH through `fs/read_text_file` (`readpart`: lines 2
+//!   and 3 only) and says what it got.
+//! - `run COMMAND` and `think`: asks permission to run COMMAND, or for a `think` tool call, and
+//!   says what Corral picked.
 
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Lines, StdinLock, Write};
+
+struct Agent {
+    lines: Lines<StdinLock<'static>>,
+    out: std::io::Stdout,
+    next: u64,
+}
 
 fn main() {
     let pidfile = std::env::args().skip_while(|a| a != "--pidfile").nth(1);
-    let stdin = std::io::stdin();
-    let mut out = std::io::stdout();
+    let mut agent = Agent {
+        lines: std::io::stdin().lock().lines(),
+        out: std::io::stdout(),
+        next: 900,
+    };
     let mut waiting: Option<(Value, bool)> = None;
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { return };
+    while let Some(Ok(line)) = agent.lines.next() {
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             return;
         };
         let id = message.get("id").cloned().unwrap_or(Value::Null);
         match message.get("method").and_then(Value::as_str).unwrap_or("") {
-            "initialize" => reply(
-                &mut out,
-                &id,
-                json!({"protocolVersion": 1, "agentCapabilities": {}}),
-            ),
-            "session/new" => reply(&mut out, &id, json!({"sessionId": "fake-1"})),
+            "initialize" => {
+                agent.reply(&id, json!({"protocolVersion": 1, "agentCapabilities": {}}))
+            }
+            "session/new" => agent.reply(&id, json!({"sessionId": "fake-1"})),
             "session/prompt" => {
                 let text = message
                     .pointer("/params/prompt/0/text")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                match text {
-                    "hello" => {
-                        say(&mut out, "Hi ");
-                        say(&mut out, "there");
-                        reply(&mut out, &id, json!({"stopReason": "end_turn"}));
+                let mut words = text.splitn(3, ' ');
+                match (words.next().unwrap_or(""), words.next(), words.next()) {
+                    ("hello", None, None) => {
+                        agent.say("Hi ");
+                        agent.say("there");
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
-                    "env" => {
+                    ("env", None, None) => {
                         let mut names: Vec<String> =
                             std::env::vars().map(|(name, _)| name).collect();
                         names.sort();
-                        say(&mut out, &names.join(","));
-                        reply(&mut out, &id, json!({"stopReason": "end_turn"}));
+                        agent.say(&names.join(","));
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
-                    "slow" => {
-                        say(&mut out, "Working");
+                    ("slow", None, None) => {
+                        agent.say("Working");
                         waiting = Some((id, true));
                     }
-                    "stubborn" => {
+                    ("stubborn", None, None) => {
                         let child = std::process::Command::new("/bin/sh")
                             .args(["-c", "trap '' TERM; while true; do sleep 1; done"])
                             .spawn();
@@ -62,8 +76,53 @@ fn main() {
                         {
                             return;
                         }
-                        say(&mut out, "Not stopping");
+                        agent.say("Not stopping");
                         waiting = Some((id, false));
+                    }
+                    ("write", Some(path), Some(content)) => {
+                        let picked = agent.ask("edit", &format!("Edit {path}"), Some(path));
+                        agent.say(&format!("picked {picked}; "));
+                        if picked == "once" {
+                            let wrote = agent.call(
+                                "fs/write_text_file",
+                                json!({"sessionId": "fake-1", "path": path, "content": content}),
+                            );
+                            agent.say(&match wrote.get("error") {
+                                Some(error) => format!("write failed: {}", error["message"]),
+                                None => "wrote".to_owned(),
+                            });
+                        }
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("read" | "readpart", Some(path), None) => {
+                        let mut params = json!({"sessionId": "fake-1", "path": path});
+                        if text.starts_with("readpart") {
+                            params["line"] = json!(2);
+                            params["limit"] = json!(2);
+                        }
+                        let read = agent.call("fs/read_text_file", params);
+                        agent.say(
+                            &match (read.get("error"), read.pointer("/result/content")) {
+                                (Some(error), _) => {
+                                    format!("read failed: {} {}", error["code"], error["message"])
+                                }
+                                (None, Some(Value::String(content))) => content.clone(),
+                                (None, _) => "read nothing".to_owned(),
+                            },
+                        );
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("run", Some(first), rest) => {
+                        let command =
+                            rest.map_or_else(|| first.to_owned(), |rest| format!("{first} {rest}"));
+                        let picked = agent.ask("execute", &command, None);
+                        agent.say(&format!("picked {picked}"));
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("think", None, None) => {
+                        let picked = agent.ask("think", "Think it over", None);
+                        agent.say(&format!("picked {picked}"));
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
                     _ => std::process::exit(3),
                 }
@@ -71,7 +130,7 @@ fn main() {
             "session/cancel" => {
                 if let Some((prompt, cancellable)) = waiting.take() {
                     if cancellable {
-                        reply(&mut out, &prompt, json!({"stopReason": "cancelled"}));
+                        agent.reply(&prompt, json!({"stopReason": "cancelled"}));
                     } else {
                         waiting = Some((prompt, false));
                     }
@@ -82,23 +141,70 @@ fn main() {
     }
 }
 
-fn say(out: &mut impl Write, text: &str) {
-    send(
-        out,
-        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fake-1",
-        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}}),
-    );
-}
+impl Agent {
+    /// Asks permission for a tool call; the option Corral picked (`once`, `always`, `reject`,
+    /// `never`), or `cancelled`.
+    fn ask(&mut self, kind: &str, title: &str, path: Option<&str>) -> String {
+        let locations = path.map_or_else(|| json!([]), |path| json!([{"path": path}]));
+        let answer = self.call(
+            "session/request_permission",
+            json!({
+                "sessionId": "fake-1",
+                "toolCall": {"toolCallId": "t1", "title": title, "kind": kind, "locations": locations,
+                    "rawInput": {"title": title}},
+                "options": [
+                    {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
+                    {"optionId": "once", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+                    {"optionId": "never", "name": "Never", "kind": "reject_always"}
+                ]
+            }),
+        );
+        match answer
+            .pointer("/result/outcome/outcome")
+            .and_then(Value::as_str)
+        {
+            Some("selected") => answer
+                .pointer("/result/outcome/optionId")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned(),
+            Some(other) => other.to_owned(),
+            None => format!("error {}", answer["error"]),
+        }
+    }
 
-fn reply(out: &mut impl Write, id: &Value, result: Value) {
-    send(out, &json!({"jsonrpc": "2.0", "id": id, "result": result}));
-}
+    /// Sends a request to Corral and waits for its answer (the whole response message).
+    fn call(&mut self, method: &str, params: Value) -> Value {
+        self.next += 1;
+        let id = self.next;
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        while let Some(Ok(line)) = self.lines.next() {
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                break;
+            };
+            if message.get("method").is_none() && message.get("id") == Some(&json!(id)) {
+                return message;
+            }
+        }
+        std::process::exit(4)
+    }
 
-fn send(out: &mut impl Write, message: &Value) {
-    if writeln!(out, "{message}")
-        .and_then(|()| out.flush())
-        .is_err()
-    {
-        std::process::exit(2);
+    fn say(&mut self, text: &str) {
+        self.send(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fake-1",
+            "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}}));
+    }
+
+    fn reply(&mut self, id: &Value, result: Value) {
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+    }
+
+    fn send(&mut self, message: &Value) {
+        if writeln!(self.out, "{message}")
+            .and_then(|()| self.out.flush())
+            .is_err()
+        {
+            std::process::exit(2);
+        }
     }
 }
