@@ -1,7 +1,7 @@
 // J0, the walking skeleton, on the bundled app (docs/04-test-plan.md §6, TP-E2E-05): add an xAI
 // key → click Grok's drop → type a question → send it → the ring turns and the hover card counts
 // time and spend → the card shows the answer → Send back. The app is the e2e build: Grok is a
-// scripted fake that answers `answer` after `scriptedWait`, so nothing here needs a key or the
+// scripted fake that answers `answer` after a 15-second wait, so nothing here needs a key or the
 // network. Each test runs the app in a fresh home folder, so it starts from a first launch.
 import XCTest
 
@@ -40,7 +40,8 @@ final class J0Tests: XCTestCase {
         return app
     }
 
-    /// The first element of `query` whose label or value matches `format` (`%@` is `text`).
+    /// The first element of `query` whose label or value equals `text`. Equality only: a string
+    /// operation on `value` throws when an element's value isn't a string.
     @MainActor
     private func element(_ query: XCUIElementQuery, _ format: String, _ text: String) -> XCUIElement {
         let either = "(label \(format)) OR (value \(format))"
@@ -50,14 +51,51 @@ final class J0Tests: XCTestCase {
     /// A drop, by its agent's name and status ("Grok, working, number 1 by use").
     @MainActor
     private func drop(_ app: XCUIApplication, _ name: String, _ status: String) -> XCUIElement {
-        element(app.buttons, "BEGINSWITH %@", "\(name), \(status),")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name), \(status),"))
+            .firstMatch
     }
 
-    /// What an element says: its value when it has one, else its label.
+    /// The first text in the app that starts with `prefix`, read from one snapshot of its
+    /// accessibility tree. A query can't ask this: `value BEGINSWITH` throws on the first text
+    /// whose value isn't a string, as the nightly found on 2026-11-28 (a `1` in the main window).
     @MainActor
-    private func text(_ element: XCUIElement) -> String {
-        if let value = element.value as? String, !value.isEmpty { return value }
-        return element.label
+    private func text(startingWith prefix: String, in app: XCUIApplication) throws -> String? {
+        var stack = [try app.snapshot()]
+        while let node = stack.popLast() {
+            if node.elementType == .staticText {
+                for said in [node.value as? String, node.label] {
+                    if let said, said.hasPrefix(prefix) { return said }
+                }
+            }
+            stack.append(contentsOf: node.children)
+        }
+        return nil
+    }
+
+    /// Waits up to `timeout` for a text starting with `prefix`, and returns it.
+    @MainActor
+    private func waitForText(
+        startingWith prefix: String, in app: XCUIApplication, timeout: TimeInterval
+    ) throws -> String? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if let said = try text(startingWith: prefix, in: app) { return said }
+            if Date() >= deadline { return nil }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+    }
+
+    /// Waits up to `timeout` until no text starts with `prefix`.
+    @MainActor
+    private func waitForNoText(
+        startingWith prefix: String, in app: XCUIApplication, timeout: TimeInterval
+    ) throws -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if try text(startingWith: prefix, in: app) == nil { return true }
+            if Date() >= deadline { return false }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
     }
 
     @MainActor
@@ -98,27 +136,29 @@ final class J0Tests: XCTestCase {
 
         // Close the pinned card, then hover the drop: the hover card counts time and spend from
         // the core (TP-SKEL-04), at least once a second.
+        let status = "Working · "
         app.typeKey(.escape, modifierFlags: [])
-        let status = element(app.staticTexts, "BEGINSWITH %@", "Working · ")
-        if !status.waitForNonExistence(timeout: 3) {
+        if try !waitForNoText(startingWith: status, in: app, timeout: 3) {
             // Esc may have gone to the task field; the card's × closes it too.
             element(app.buttons, "== %@", "Close").click()
         }
-        XCTAssertTrue(status.waitForNonExistence(timeout: 5), "the pinned card closes")
+        XCTAssertTrue(try waitForNoText(startingWith: status, in: app, timeout: 5),
+                      "the pinned card closes")
         working.hover()
-        XCTAssertTrue(status.waitForExistence(timeout: 5), "the hover card shows the run")
-        let first = text(status)
+        let first = try XCTUnwrap(try waitForText(startingWith: status, in: app, timeout: 5),
+                                  "the hover card shows the run")
         XCTAssertTrue(first.contains("$"), "it shows the spend: \(first)")
         Thread.sleep(forTimeInterval: 2.2)
-        let later = text(status)
+        let later = try XCTUnwrap(try text(startingWith: status, in: app),
+                                  "the hover card stays while the pointer rests on the drop")
         XCTAssertNotEqual(first, later, "the elapsed time moves on")
 
         // The run finishes; the card shows the answer (TP-SKEL-05).
         let done = drop(app, "Grok", "done")
         XCTAssertTrue(done.waitForExistence(timeout: 30), "the run finishes")
         done.click()
-        XCTAssertTrue(element(app.staticTexts, "BEGINSWITH %@", Self.answer)
-            .waitForExistence(timeout: 10), "the card shows the answer")
+        XCTAssertNotNil(try waitForText(startingWith: Self.answer, in: app, timeout: 10),
+                        "the card shows the answer")
 
         // Send back: the drop is idle again.
         let sendBack = app.buttons["Send back"]
