@@ -151,6 +151,9 @@ impl ToolRunner {
         if let Some(destination) = self.gateway.destination_of(tool, &args) {
             action = action.to(destination);
         }
+        if self.gateway.covers_next(tool) {
+            action = action.covering_next();
+        }
         let verdict = self.gate.check(ToolCall { action, args });
         if !decided(sink, &id, &verdict) {
             return (ToolAnswer::Stopped, None);

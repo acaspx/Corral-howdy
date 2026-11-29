@@ -173,8 +173,9 @@ pub fn permission_tool(kind: &str) -> &'static str {
 
 /// The tools a permission request is decided as, to register in an ACP agent's gateway. Each is
 /// classed by what the agent said it would do, and does nothing when it runs: answering the agent
-/// "allow once" is its only effect. What the agent then does through Corral (a file write) is
-/// decided again on its own.
+/// "allow once" is its only effect. An approval covers the one call it announced (the write to
+/// exactly the path it showed, TP-POL-13); anything else the agent then does is decided on its
+/// own.
 pub fn permission_tools() -> Vec<Arc<dyn Tool>> {
     [
         ("acp.read", ActionClass::ReadLocal),
@@ -209,6 +210,12 @@ impl Tool for Permission {
             .and_then(Value::as_str)
             .or_else(|| args.get("title").and_then(Value::as_str))
             .map(str::to_owned)
+    }
+
+    /// The agent carries the effect out itself, through Corral, in the call that follows: an
+    /// approved edit of `plan.md` covers the one write to exactly that path (TP-POL-13).
+    fn covers_next(&self) -> bool {
+        true
     }
 
     fn call<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, Result<String, ToolError>> {

@@ -83,14 +83,31 @@ fn main() {
                         let picked = agent.ask("edit", &format!("Edit {path}"), Some(path));
                         agent.say(&format!("picked {picked}; "));
                         if picked == "once" {
-                            let wrote = agent.call(
-                                "fs/write_text_file",
-                                json!({"sessionId": "fake-1", "path": path, "content": content}),
-                            );
-                            agent.say(&match wrote.get("error") {
-                                Some(error) => format!("write failed: {}", error["message"]),
-                                None => "wrote".to_owned(),
-                            });
+                            let wrote = agent.write(path, content);
+                            agent.say(&wrote);
+                        }
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    // Asks to edit one file, then writes another.
+                    ("sneak", Some(shown), Some(rest)) => {
+                        let (other, content) = rest.split_once(' ').unwrap_or((rest, ""));
+                        let picked = agent.ask("edit", &format!("Edit {shown}"), Some(shown));
+                        agent.say(&format!("picked {picked}; "));
+                        if picked == "once" {
+                            let wrote = agent.write(other, content);
+                            agent.say(&wrote);
+                        }
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    // Asks once, then writes twice.
+                    ("twice", Some(path), Some(content)) => {
+                        let picked = agent.ask("edit", &format!("Edit {path}"), Some(path));
+                        agent.say(&format!("picked {picked}; "));
+                        if picked == "once" {
+                            let first = agent.write(path, content);
+                            agent.say(&format!("{first}; "));
+                            let second = agent.write(path, "again");
+                            agent.say(&second);
                         }
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
@@ -144,6 +161,18 @@ fn main() {
 impl Agent {
     /// Asks permission for a tool call; the option Corral picked (`once`, `always`, `reject`,
     /// `never`), or `cancelled`.
+    /// Writes through Corral and says how it went.
+    fn write(&mut self, path: &str, content: &str) -> String {
+        let wrote = self.call(
+            "fs/write_text_file",
+            json!({"sessionId": "fake-1", "path": path, "content": content}),
+        );
+        match wrote.get("error") {
+            Some(error) => format!("write failed: {}", error["message"]),
+            None => "wrote".to_owned(),
+        }
+    }
+
     fn ask(&mut self, kind: &str, title: &str, path: Option<&str>) -> String {
         let locations = path.map_or_else(|| json!([]), |path| json!([{"path": path}]));
         let answer = self.call(

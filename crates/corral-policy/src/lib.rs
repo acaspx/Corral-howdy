@@ -94,6 +94,10 @@ pub struct Action {
     pub destination: Option<String>,
     /// For deletes: the file is outside the agent's sandbox roots (critical).
     pub outside_sandbox: bool,
+    /// The call only asks for permission, for a call that comes next (an ACP agent's "may I edit
+    /// plan.md?"). Approving it once also approves that one call: the next call of the same
+    /// class to exactly the same destination in the run (TP-POL-13).
+    pub covers_next: bool,
 }
 
 impl Action {
@@ -104,7 +108,14 @@ impl Action {
             tool: tool.into(),
             destination: None,
             outside_sandbox: false,
+            covers_next: false,
         }
+    }
+
+    /// Marks it as a permission request for the call that comes next (TP-POL-13).
+    pub fn covering_next(mut self) -> Self {
+        self.covers_next = true;
+        self
     }
 
     /// Sets where it goes.
@@ -613,6 +624,9 @@ pub struct RunGrants {
     tainted_by: Option<String>,
     /// Normal-risk calls the user approved, by fingerprint (TP-POL-08).
     approved: HashSet<u64>,
+    /// Calls an approved permission request announced, each covered once: class and exact
+    /// destination (TP-POL-13).
+    announced: Vec<(ActionClass, String)>,
 }
 
 impl RunGrants {
@@ -630,6 +644,21 @@ impl RunGrants {
             class: action.class,
             destination,
         });
+    }
+
+    /// Uses up the grant an approved permission request left for `action`, if there is one.
+    fn take_announced(&mut self, action: &Action) -> bool {
+        let Some(destination) = &action.destination else {
+            return false;
+        };
+        let found = self
+            .announced
+            .iter()
+            .position(|(class, d)| *class == action.class && d == destination);
+        found.is_some_and(|i| {
+            self.announced.remove(i);
+            true
+        })
     }
 
     /// Marks the run as having read untrusted content from `source`. The first source stays.
@@ -958,6 +987,12 @@ impl PendingApproval {
             }
             if remembered(&self.call.action) {
                 run.approved.insert(fingerprint(&self.call));
+                if self.call.action.covers_next
+                    && let Some(destination) = &self.call.action.destination
+                {
+                    run.announced
+                        .push((self.call.action.class, destination.clone()));
+                }
             }
         }
         Ok(AllowToken {
@@ -1052,8 +1087,18 @@ impl Gate {
         let seen = self.count(print);
         let looping = (seen >= self.policy.profile().loop_limit).then_some(seen);
         let decision = {
-            let run = lock(&self.run);
+            let mut run = lock(&self.run);
             match self.policy.decide(&call.action, &run) {
+                // An approved permission request announced this call; it covers it once
+                // (TP-POL-13). Another permission request is decided on its own, and a way out
+                // on a tainted run asks again.
+                Decision::Ask { .. }
+                    if !call.action.covers_next
+                        && !(is_way_out(call.action.class) && run.tainted_by().is_some())
+                        && run.take_announced(&call.action) =>
+                {
+                    Decision::Allow
+                }
                 // The user approved this exact call already (TP-POL-08). A way out on a
                 // tainted run asks again: decide said why.
                 Decision::Ask { .. }
