@@ -2,7 +2,6 @@
 
 use super::AcpError;
 use super::rpc::{Incoming, Reply, Rpc, RpcError};
-use agent_client_protocol_schema::v1 as acp;
 use corral_core::event::StepStatus;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -54,20 +53,22 @@ pub enum StopReason {
     Other,
 }
 
-impl From<acp::StopReason> for StopReason {
-    fn from(reason: acp::StopReason) -> Self {
-        // The schema's enum is non-exhaustive: a newer agent's reason reads as `Other`.
-        #[allow(clippy::wildcard_enum_match_arm)]
+impl StopReason {
+    /// Reads the agent's `stopReason`. One this version of Corral doesn't know is `Other`.
+    fn parse(reason: &str) -> Self {
         match reason {
-            acp::StopReason::EndTurn => Self::EndTurn,
-            acp::StopReason::MaxTokens => Self::MaxTokens,
-            acp::StopReason::MaxTurnRequests => Self::MaxTurnRequests,
-            acp::StopReason::Refusal => Self::Refusal,
-            acp::StopReason::Cancelled => Self::Cancelled,
+            "end_turn" => Self::EndTurn,
+            "max_tokens" => Self::MaxTokens,
+            "max_turn_requests" => Self::MaxTurnRequests,
+            "refusal" => Self::Refusal,
+            "cancelled" => Self::Cancelled,
             _ => Self::Other,
         }
     }
 }
+
+/// The protocol version Corral speaks.
+const PROTOCOL_VERSION: u64 = 1;
 
 /// An open session with an ACP agent.
 pub struct AcpSession {
@@ -90,21 +91,33 @@ impl AcpSession {
         let (updates, received) = mpsc::unbounded_channel();
         let rpc = Rpc::start(read, write, Arc::new(Client { updates }));
         // Nothing served yet: no file reads or writes, no terminal (TP-ACP-11).
-        let initialize =
-            acp::InitializeRequest::new(agent_client_protocol_schema::ProtocolVersion::V1)
-                .client_capabilities(acp::ClientCapabilities::new())
-                .client_info(acp::Implementation::new(
-                    "Corral",
-                    env!("CARGO_PKG_VERSION"),
-                ));
-        let _: acp::InitializeResponse = call(&rpc, "initialize", &initialize).await?;
+        let initialized = rpc
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+                    "clientInfo": {"name": "Corral", "version": env!("CARGO_PKG_VERSION")}
+                }),
+            )
+            .await?;
+        if initialized.get("protocolVersion").and_then(Value::as_u64) != Some(PROTOCOL_VERSION) {
+            return Err(AcpError::Protocol(format!(
+                "the agent speaks protocol version {}, and Corral speaks {PROTOCOL_VERSION}",
+                initialized.get("protocolVersion").unwrap_or(&Value::Null)
+            )));
+        }
         // No MCP servers: Corral's own MCP client is the only one (S3, R1).
-        let new = acp::NewSessionRequest::new(cwd).mcp_servers(Vec::new());
-        let opened: acp::NewSessionResponse = call(&rpc, "session/new", &new).await?;
+        let opened = rpc
+            .request("session/new", json!({"cwd": cwd, "mcpServers": []}))
+            .await?;
+        let Some(id) = opened.get("sessionId").and_then(Value::as_str) else {
+            return Err(AcpError::Protocol("session/new: no sessionId".into()));
+        };
         Ok((
             Self {
+                id: id.to_owned(),
                 rpc,
-                id: opened.session_id.to_string(),
             },
             received,
         ))
@@ -117,12 +130,17 @@ impl AcpSession {
 
     /// Sends `text` as a prompt and waits for the turn to end. Its updates stream meanwhile.
     pub async fn prompt(&self, text: &str) -> Result<StopReason, AcpError> {
-        let prompt = acp::PromptRequest::new(
-            self.id.clone(),
-            vec![acp::ContentBlock::Text(acp::TextContent::new(text))],
-        );
-        let ended: acp::PromptResponse = call(&self.rpc, "session/prompt", &prompt).await?;
-        Ok(ended.stop_reason.into())
+        let ended = self
+            .rpc
+            .request(
+                "session/prompt",
+                json!({"sessionId": self.id, "prompt": [{"type": "text", "text": text}]}),
+            )
+            .await?;
+        let Some(reason) = ended.get("stopReason").and_then(Value::as_str) else {
+            return Err(AcpError::Protocol("session/prompt: no stopReason".into()));
+        };
+        Ok(StopReason::parse(reason))
     }
 
     /// Asks the agent to stop the turn. It answers the prompt with `cancelled`.
@@ -131,16 +149,6 @@ impl AcpSession {
             .notify("session/cancel", json!({"sessionId": self.id}))
             .await
     }
-}
-
-async fn call<P, T>(rpc: &Rpc, method: &str, params: &P) -> Result<T, AcpError>
-where
-    P: serde::Serialize,
-    T: serde::de::DeserializeOwned,
-{
-    let params = serde_json::to_value(params).map_err(|e| AcpError::Protocol(e.to_string()))?;
-    let answer = rpc.request(method, params).await?;
-    serde_json::from_value(answer).map_err(|e| AcpError::Protocol(format!("{method}: {e}")))
 }
 
 /// Corral, as the agent sees it.
@@ -154,57 +162,91 @@ impl Client {
         let _ = self.updates.send(update);
     }
 
-    fn session_update(&self, params: Value) {
-        let kind = params
-            .pointer("/update/sessionUpdate")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let Ok(note) = serde_json::from_value::<acp::SessionNotification>(params) else {
-            self.send(AcpUpdate::Skipped { kind });
+    fn session_update(&self, params: &Value) {
+        let Some(update) = params.get("update") else {
+            self.send(AcpUpdate::Skipped {
+                kind: String::new(),
+            });
             return;
         };
-        // The schema's enum is non-exhaustive; updates Corral doesn't show are dropped.
-        #[allow(clippy::wildcard_enum_match_arm)]
-        match note.update {
-            acp::SessionUpdate::AgentMessageChunk(chunk) => {
-                if let acp::ContentBlock::Text(text) = chunk.content {
-                    self.send(AcpUpdate::Text(text.text));
-                }
-            }
-            acp::SessionUpdate::Plan(plan) => {
-                let steps = plan
-                    .entries
-                    .into_iter()
-                    .map(|e| (e.content, status(&e.status)))
-                    .collect();
-                self.send(AcpUpdate::Plan(steps));
-            }
-            acp::SessionUpdate::ToolCall(call) => {
-                self.send(AcpUpdate::ToolCall {
-                    id: call.tool_call_id.to_string(),
-                    title: call.title,
-                });
-            }
-            _ => {}
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        match read_update(kind, update) {
+            Read::Update(update) => self.send(update),
+            Read::NotShown => {}
+            Read::Unreadable => self.send(AcpUpdate::Skipped {
+                kind: kind.to_owned(),
+            }),
         }
     }
 }
 
-fn status(status: &acp::PlanEntryStatus) -> StepStatus {
-    // Non-exhaustive: an unknown status is shown as pending rather than done.
-    #[allow(clippy::wildcard_enum_match_arm)]
-    match status {
-        acp::PlanEntryStatus::InProgress => StepStatus::InProgress,
-        acp::PlanEntryStatus::Completed => StepStatus::Done,
-        _ => StepStatus::Pending,
+enum Read {
+    Update(AcpUpdate),
+    /// A kind Corral knows and doesn't show (the agent's thoughts, its commands, its mode…).
+    NotShown,
+    /// A kind Corral doesn't know, or one it couldn't read.
+    Unreadable,
+}
+
+fn read_update(kind: &str, update: &Value) -> Read {
+    let text = |at: &str| {
+        update
+            .pointer(at)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    match kind {
+        "agent_message_chunk" => match (text("/content/type").as_deref(), text("/content/text")) {
+            (Some("text"), Some(said)) => Read::Update(AcpUpdate::Text(said)),
+            // Images, audio and resources aren't shown as text.
+            (Some(_), _) => Read::NotShown,
+            (None, _) => Read::Unreadable,
+        },
+        "plan" => {
+            let Some(entries) = update.get("entries").and_then(Value::as_array) else {
+                return Read::Unreadable;
+            };
+            let steps = entries
+                .iter()
+                .filter_map(|entry| {
+                    let title = entry.get("content")?.as_str()?.to_owned();
+                    let status = match entry.get("status").and_then(Value::as_str) {
+                        Some("in_progress") => StepStatus::InProgress,
+                        Some("completed") => StepStatus::Done,
+                        // Pending, or a status this version doesn't know: not shown as done.
+                        _ => StepStatus::Pending,
+                    };
+                    Some((title, status))
+                })
+                .collect();
+            Read::Update(AcpUpdate::Plan(steps))
+        }
+        "tool_call" => match (text("/toolCallId"), text("/title")) {
+            (Some(id), Some(title)) => Read::Update(AcpUpdate::ToolCall { id, title }),
+            _ => Read::Unreadable,
+        },
+        "user_message_chunk"
+        | "agent_thought_chunk"
+        | "tool_call_update"
+        | "plan_update"
+        | "plan_removed"
+        | "available_commands_update"
+        | "current_mode_update"
+        | "config_option_update"
+        | "session_info_update"
+        | "usage_update"
+        | "notice" => Read::NotShown,
+        _ => Read::Unreadable,
     }
 }
 
 impl Incoming for Client {
     fn notification(&self, method: &str, params: Value) {
         if method == "session/update" {
-            self.session_update(params);
+            self.session_update(&params);
         }
     }
 
