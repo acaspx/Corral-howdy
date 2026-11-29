@@ -81,7 +81,10 @@ public final class CorralPromptBarController {
 
     /// The summon shortcut: opens the bar, or closes it if it's open.
     public func summon() {
-        if !model.state.isOpen { onOpen() }
+        if !model.state.isOpen {
+            CorralSignposts.summonStarted()
+            onOpen()
+        }
         act(model.state.summoned())
         if model.state.isOpen { model.focusRequest += 1 }
         render()

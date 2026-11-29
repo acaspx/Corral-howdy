@@ -519,6 +519,12 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 | Memory, 8 active runs | < 300 MB total |
 | Cold start | < 1.5 s |
 
+Measured nightly on the bundled e2e app (`native/CorralE2E/UITests/PerformanceTests.swift`) and reported in the job summary, not yet enforced. Hosted runners are slower and noisier than an M1, so a budget fails the nightly only once it has a calibration run on the same runner and has been missed three nights running (Spike S2).
+- **TP-PERF-01** Cold start: launch to responding, from a first launch (`XCTApplicationLaunchMetric`, 5 launches)
+- **TP-PERF-02** Summon: the summon shortcut to the prompt bar's field taking the keyboard, by the app's "Summon" signpost (`XCTOSSignpostMetric`, 10 presses)
+- **TP-PERF-03** Memory over a run (`XCTMemoryMetric`, 3 runs). The e2e build has four agents, so this is one run at a time until it can hold eight
+- **TP-PERF-04** The signposts (`CorralSignposts`, `just native-test`): a summon interval ends once, ending one that never began does nothing, and a second press before the field is ready restarts it rather than leaving two open
+
 ## 8. Environments and secrets in CI
 - PR CI uses **no real keys**: cassettes and fakes only. Forked PRs can't reach protected environments.
 - `live-smoke` environment: one separate low-limit key per provider (for Anthropic, a key in a workspace with its own spend limit), usable only from `main` (a deployment branch rule), by `.github/workflows/live-smoke.yml` nightly and on demand, never on a pull request. Not required reviewers: those would hold every nightly run until someone approved it. The keys reach `examples/live_smoke.rs` as environment variables; this is the one place a key comes from anywhere but the Keychain, since CI has none.
