@@ -2,14 +2,16 @@
 
 XCUITest drives the real, bundled Corral app through J0: add an xAI key, click Grok's drop, ask a
 question, watch the ring and the hover card count time and spend, read the answer, send Grok back
-(`docs/04-test-plan.md` §6, TP-E2E-05). Every PR already checks each journey as a transcript
+(`docs/04-test-plan.md` §6, TP-E2E-05). And through J1: rename Grok to Ada in the agent editor,
+give Ada a task, see its trace column above the corral, send it back (TP-E2E-06). What they share
+is in `UITests/Journeys.swift`. Every PR already checks each journey as a transcript
 (`native/CorralNative/Fixtures/journeys/`); this checks the running app around it: the Tauri
 shell starting the panel, the run loop, and AppKit turning real clicks into the corral's gestures.
 
 - **The app:** the e2e build, `--features native,e2e` with `apps/desktop/src-tauri/tauri.e2e.conf.json`
   (bundle ID `com.studioacas.corral.e2e`, so it never shares a data folder with a real install).
   Every agent is a scripted fake that answers after 15 seconds; keys stay in memory and any key is
-  accepted; nothing reaches the network (`src/e2e.rs`). Each test also launches it in its own
+  accepted; nothing reaches the network, and every logo is the same plain disc (`src/e2e.rs`). Each test also launches it in its own
   empty home folder, so it always starts from a first launch.
 - **Where it runs:** `.github/workflows/ui-nightly.yml` (the `journeys` job), nightly and on
   demand, never on a pull request. It builds the e2e app, checks that a release build doesn't

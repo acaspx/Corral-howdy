@@ -128,14 +128,7 @@ impl LogoFetcher for Logos {
     }
 }
 
-/// A 64 × 64 PNG's signature and header: enough for the logo checks.
+/// A 64 × 64 PNG of a plain disc, so the drop shows a real logo instead of its monogram.
 fn png() -> Vec<u8> {
-    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    png.extend_from_slice(&13_u32.to_be_bytes());
-    png.extend_from_slice(b"IHDR");
-    png.extend_from_slice(&64_u32.to_be_bytes());
-    png.extend_from_slice(&64_u32.to_be_bytes());
-    png.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
-    png.extend_from_slice(&[0; 32]);
-    png
+    include_bytes!("e2e-logo.png").to_vec()
 }
