@@ -53,11 +53,13 @@ final class J1Tests: XCTestCase {
         field.typeText(Self.task)
         app.buttons["Send task"].click()
 
-        // While Ada works, its trace column stands above the corral, with the task on it.
+        // While Ada works, its trace column stands above the corral, with the task on it. The
+        // column says "Ada, Working: …" (the drop says "working"), so the match ignores case, and
+        // it stops before the apostrophe, which the card's field may have curled.
         XCTAssertTrue(drop(app, "Ada", "working").waitForExistence(timeout: 5),
                       "the drop shows the working ring")
         let column = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "Ada, working: \(Self.task)")
+            NSPredicate(format: "label BEGINSWITH[c] %@", "Ada, working: Draft my week")
         ).firstMatch
         XCTAssertTrue(column.waitForExistence(timeout: 5), "Ada's trace column shows the task")
 
