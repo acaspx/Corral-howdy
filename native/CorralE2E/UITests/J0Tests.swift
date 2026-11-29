@@ -63,6 +63,12 @@ final class J0Tests: XCTestCase {
         }
         XCTAssertTrue(try waitForNoText(startingWith: status, in: app, timeout: 5),
                       "the pinned card closes")
+        // The pointer is still where it clicked the drop, so hovering there again sends no
+        // hover. Move it away first (on 2026-11-29, run 46267654285, Esc closed the card and the
+        // hover card never came; runs where the × was clicked had moved it already).
+        working.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: -320))
+            .hover()
         working.hover()
         let first = try XCTUnwrap(try waitForText(startingWith: status, in: app, timeout: 5),
                                   "the hover card shows the run")
