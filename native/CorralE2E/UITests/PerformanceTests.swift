@@ -3,11 +3,12 @@
 // fails the nightly only once it has a calibration run on the same runner and has been missed
 // three nights running; until then these record the numbers (TP-PERF-01..03).
 //
-// - Cold start (budget < 1.5 s): launch to the app responding, from a first launch.
+// - Cold start (budget < 1.5 s): launch to the corral on screen, by the clock.
 // - Summon (budget p95 < 150 ms): the hotkey opening the prompt bar to its field taking the
 //   keyboard, timed by the app's own "Summon" signpost (`CorralSignposts`).
 // - Memory (budget < 300 MB with 8 active runs): the app's memory over a run. The e2e build has
-//   four agents, so for now this is one run at a time.
+//   four agents, so for now this is one run at a time, and it counts the app's own process, not
+//   the main window's WebKit processes.
 import XCTest
 
 final class PerformanceTests: XCTestCase {
@@ -18,14 +19,22 @@ final class PerformanceTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Launch to the corral on screen, by the clock. `XCTApplicationLaunchMetric` records only a
+    /// test's own target app, and this one launches the e2e app by bundle ID: on the first night
+    /// (run 46266038381) it passed without measuring anything.
     @MainActor
     func testPerf01ColdStart() throws {
         let app = try launch()
+        let corral = element(app.descendants(matching: .any), "== %@", "Corral, empty")
+        XCTAssertTrue(corral.waitForExistence(timeout: 30), "the corral is up")
         app.terminate()
         let options = XCTMeasureOptions()
         options.iterationCount = 5
-        measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)], options: options) {
+        options.invocationOptions = [.manuallyStop]
+        measure(metrics: [XCTClockMetric()], options: options) {
             app.launch()
+            XCTAssertTrue(corral.waitForExistence(timeout: 30), "the corral is up")
+            stopMeasuring()
             app.terminate()
         }
     }
