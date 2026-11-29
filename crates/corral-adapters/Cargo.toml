@@ -16,7 +16,9 @@ corral-secrets = { path = "../corral-secrets" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "io-util"] }
+# The Agent Client Protocol's message types (ACP agents, M5): types only, no runtime. Apache-2.0.
+agent-client-protocol-schema = { version = "1.22", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 bytes = "1"
 # HTTPS to model providers. native-tls is Security.framework on macOS (the system trust store,

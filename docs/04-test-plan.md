@@ -245,6 +245,10 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-ACP-08** Grok Build (ADR-017, S4): Corral launches the pinned binary as `--no-auto-update --permission-mode ask agent stdio`, with no xAI key in its environment, and advertises file and terminal capabilities; a file write or command the agent sends goes through `ToolGateway` under the agent's policy and sandbox roots
 - **TP-ACP-09** A permission request is answered only with a one-time option, never an "always" one, after Corral's own decision; the write or command that follows must match what was approved (path or exact command), or it asks again
 - **TP-ACP-10** The deploy sheet and the card list what Corral can't see for an ACP agent: its own search and listing, its vendor-side web tools, and any allow rules found in its config
+- **TP-ACP-11** The handshake (`initialize`, `session/new`, `crates/corral-adapters/tests/acp_protocol.rs`): protocol version 1, client info "Corral", no file or terminal capability until Corral serves them through `ToolGateway`, no MCP servers, the agent's working folder as `cwd`
+- **TP-ACP-12** A prompt turn streams the agent's text, plan (its steps' titles and status) and tool calls as updates, in the order sent, and ends with the agent's stop reason
+- **TP-ACP-13** Until TP-ACP-09: a permission request is answered `cancelled`, never an allow option; `fs/*` and `terminal/*` requests get "method not found"; an update kind Corral can't read is skipped, not fatal
+- **TP-ACP-14** Cancel sends `session/cancel` and the turn ends `cancelled`; an agent that hangs up mid-turn, sends a line that isn't JSON-RPC, or sends a line over 4 MiB ends the session with an error; an error reply to the prompt is the agent's error
 
 ### Manifests
 - **TP-MAN-01** Unknown keys rejected
