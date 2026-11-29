@@ -111,6 +111,11 @@ pub trait Tool: Send + Sync {
         let _ = args; // Most tools have no destination worth pinning a grant to.
         None
     }
+    /// Whether a call only asks for permission for the call that comes next, so approving it
+    /// covers that one call (TP-POL-13). Only a host's permission requests do.
+    fn covers_next(&self) -> bool {
+        false
+    }
     /// How to offer it to a model. A tool without one isn't offered.
     fn spec(&self) -> Option<ToolSpec> {
         None
@@ -243,6 +248,11 @@ impl ToolGateway {
     /// Where a call to `name` with `args` goes, as the tool reads it.
     pub fn destination_of(&self, name: &str, args: &Value) -> Option<String> {
         self.tools.get(name).and_then(|tool| tool.destination(args))
+    }
+
+    /// Whether a call to `name` is a permission request for the call that comes next.
+    pub fn covers_next(&self, name: &str) -> bool {
+        self.tools.get(name).is_some_and(|tool| tool.covers_next())
     }
 
     /// Runs the call `token` allows, and nothing else.

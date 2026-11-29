@@ -4,8 +4,8 @@
 //! approves the one call it announces: the next call of the same class to exactly the same
 //! destination in that run, which uses the grant up. Everything else still asks: another
 //! destination or class, a second call, a call with no destination, high and critical classes,
-//! an edited or denied approval, a way out once the run is tainted, another permission request,
-//! and a new run.
+//! an edited or denied approval, a way out once the run is tainted, another permission request
+//! (the identical one is already approved, TP-POL-08, and covers nothing more), and a new run.
 
 use corral_core::domain::ActionClass;
 use corral_policy::{Action, Approval, Gate, Policy, Profile, Scope, ToolCall, Verdict};
@@ -155,14 +155,19 @@ fn tp_pol_13_an_edited_or_denied_request_covers_nothing() {
 }
 
 #[test]
-fn tp_pol_13_another_request_still_asks_and_leaves_the_grant() {
+fn tp_pol_13_asking_again_adds_no_second_call() {
     let g = gate();
     approve_once(&g, ask_for(ActionClass::WriteLocal, Some("/w/plan.md")));
-    // The agent asks again for the same file: the user decides that one too.
-    assert!(asks(
+    // The identical request is the call already approved (TP-POL-08); it grants nothing more.
+    assert!(!asks(
         &g.check(ask_for(ActionClass::WriteLocal, Some("/w/plan.md")))
     ));
+    // A different request for the same file is the user's to decide, and doesn't use the grant.
+    let mut other = ask_for(ActionClass::WriteLocal, Some("/w/plan.md"));
+    other.args = json!({"title": "Replace plan.md", "locations": ["/w/plan.md"]});
+    assert!(asks(&g.check(other)));
     assert!(!asks(&g.check(write("/w/plan.md", "hello"))));
+    assert!(asks(&g.check(write("/w/plan.md", "again"))), "one write");
 }
 
 #[test]
