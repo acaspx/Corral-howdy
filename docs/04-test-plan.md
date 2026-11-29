@@ -520,9 +520,9 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 | Cold start | < 1.5 s |
 
 Measured nightly on the bundled e2e app (`native/CorralE2E/UITests/PerformanceTests.swift`) and reported in the job summary, not yet enforced. Hosted runners are slower and noisier than an M1, so a budget fails the nightly only once it has a calibration run on the same runner and has been missed three nights running (Spike S2).
-- **TP-PERF-01** Cold start: launch to responding, from a first launch (`XCTApplicationLaunchMetric`, 5 launches)
+- **TP-PERF-01** Cold start: launch to the corral on screen (`XCTClockMetric`, 5 launches). `XCTApplicationLaunchMetric` records only a test's own target app, and the e2e app is launched by bundle ID
 - **TP-PERF-02** Summon: the summon shortcut to the prompt bar's field taking the keyboard, by the app's "Summon" signpost (`XCTOSSignpostMetric`, 10 presses)
-- **TP-PERF-03** Memory over a run (`XCTMemoryMetric`, 3 runs). The e2e build has four agents, so this is one run at a time until it can hold eight
+- **TP-PERF-03** Memory over a run (`XCTMemoryMetric`, 3 runs). The e2e build has four agents, so this is one run at a time until it can hold eight. It counts the app's own process, not the main window's WebKit processes, which the < 300 MB total will need too
 - **TP-PERF-04** The signposts (`CorralSignposts`, `just native-test`): a summon interval ends once, ending one that never began does nothing, and a second press before the field is ready restarts it rather than leaving two open
 
 ## 8. Environments and secrets in CI

@@ -189,7 +189,7 @@ jobs:
             | tee "$RUNNER_TEMP/performance.log"
 
       # XCTest prints each measurement as "measured [metric, unit] average: …, values: […]".
-      # No such line means nothing was measured, which fails rather than reporting nothing.
+      # A test with no such line measured nothing, which fails rather than reporting less.
       - name: Report the measurements
         if: always()
         run: |
@@ -199,10 +199,17 @@ jobs:
             echo "::error::the performance tests printed no measurements"
             exit 1
           }
+          for test in testPerf01ColdStart testPerf02Summon testPerf03MemoryOverARun; do
+            if ! printf '%s\n' "$measured" | grep -q -F "PerformanceTests $test]"; then
+              echo "::error::$test measured nothing"
+              exit 1
+            fi
+          done
           {
             echo "## Performance, measured (not yet enforced)"
             echo
             echo "Budgets (docs/04 §7): cold start < 1.5 s, summon p95 < 150 ms, memory < 300 MB with 8 runs."
+            echo "Memory is the app's own process, not its WebKit processes, and one run, not 8."
             echo
             echo '```'
             printf '%s\n' "$measured" | sed -E 's/^.*Test Case .-\[CorralE2EUITests\.PerformanceTests //'
