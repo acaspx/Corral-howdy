@@ -8,7 +8,7 @@ shell starting the panel, the run loop, and AppKit turning real clicks into the 
 
 - **The app:** the e2e build, `--features native,e2e` with `apps/desktop/src-tauri/tauri.e2e.conf.json`
   (bundle ID `com.studioacas.corral.e2e`, so it never shares a data folder with a real install).
-  Every agent is a scripted fake that answers after 8 seconds; keys stay in memory and any key is
+  Every agent is a scripted fake that answers after 15 seconds; keys stay in memory and any key is
   accepted; nothing reaches the network (`src/e2e.rs`). Each test also launches it in its own
   empty home folder, so it always starts from a first launch.
 - **Where it runs:** `.github/workflows/ui-nightly.yml` (the `journeys` job), nightly and on

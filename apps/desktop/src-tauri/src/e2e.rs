@@ -41,12 +41,14 @@ pub fn announce() {
     eprintln!("{MARKER}");
 }
 
-/// What every agent does: the first words of [`ANSWER`], a wait, the rest, then its bill.
+/// What every agent does: the first words of [`ANSWER`], a wait, the rest, then its bill. The wait
+/// leaves J0 time to close the pinned card, hover the drop and read the hover card twice, each read
+/// a snapshot of the app's whole accessibility tree.
 pub fn script() -> FakeScript {
     let (first, rest) = ANSWER.split_at(ANSWER.find(' ').unwrap_or(ANSWER.len()));
     FakeScript::default()
         .say(first)
-        .wait(Duration::from_secs(8))
+        .wait(Duration::from_secs(15))
         .say(rest)
         .billed(1_200, 300)
 }
