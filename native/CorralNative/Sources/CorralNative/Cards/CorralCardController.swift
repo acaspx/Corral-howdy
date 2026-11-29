@@ -115,7 +115,8 @@ public final class CorralCardController {
         } else if swiftUIDrop == id {
             swiftUIDrop = nil
         }
-        if inside { onLog("hover (SwiftUI): \(name(of: id))") }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+        onLog("hover (SwiftUI) \(inside ? "on" : "off"): \(name(of: id)), \(front) in front")
         guard hoverSource == .swiftUI else { return }
         state.pointer(overDrop: swiftUIDrop, at: now)
         changed()
@@ -254,8 +255,15 @@ public final class CorralCardController {
     }
 
     private func send(_ intent: CorralIntent) {
-        onLog("card sent \(intent)")
+        onLog(Self.logLine(sent: intent))
         onIntent(intent)
+    }
+
+    /// What the log says about a sent intent: its kind, never its contents (a task's prompt, a
+    /// deny note or edited arguments are what the user typed; TP-LOG-01).
+    nonisolated static func logLine(sent intent: CorralIntent) -> String {
+        let kind = String(describing: intent).prefix { $0 != "(" }
+        return "card sent \(kind)"
     }
 
     /// Above the drop, centered on it and clamped to the screen, never covering the drop.

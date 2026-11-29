@@ -174,6 +174,15 @@ jobs:
             -skip-testing:CorralE2EUITests/PerformanceTests \
             -resultBundlePath "$RUNNER_TEMP/journeys.xcresult"
 
+      # What the corral saw during the journeys (CorralLog: hovers, pins, Esc, cards opening and
+      # closing; never what was typed), so a failed step shows whether the app got the event.
+      - name: The corral's log
+        if: always()
+        run: |
+          log show --style compact --last 30m \
+            --predicate 'subsystem == "com.studioacas.corral" AND category == "corral"' \
+            | tee "$RUNNER_TEMP/corral.log"
+
       # Reported, not yet enforced (docs/04 §7): a budget fails the nightly only once it has a
       # calibration run on this runner and has been missed three nights running.
       - name: The performance budgets, measured
@@ -227,5 +236,6 @@ jobs:
             ${{ runner.temp }}/journeys.xcresult
             ${{ runner.temp }}/performance.xcresult
             ${{ runner.temp }}/performance.log
+            ${{ runner.temp }}/corral.log
           if-no-files-found: warn
           retention-days: 14
