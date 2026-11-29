@@ -3,8 +3,9 @@
 # - proof: can this runner run a macOS UI test, in a window and in a non-activating panel like the
 #   corral's (native/CorralUIProof)? It could, on 2026-11-27. It stays first, so a runner that
 #   loses UI automation shows up as that, not as a broken journey.
-# - journeys: J0 and J1 on the bundled e2e app (`--features native,e2e`: scripted fake providers, keys in
-#   memory, no network), driven by XCUITest (native/CorralE2E). The same job checks that a release
+# - journeys: J0 and J1 on the bundled e2e app (`--features native,e2e`: scripted fake providers,
+#   keys in memory, no network), driven by XCUITest (native/CorralE2E), then the performance
+#   budgets, measured and reported in the job summary but not yet enforced. The same job checks that a release
 #   build doesn't carry the e2e build (scripts/ci/no_e2e_in_release.sh), and that the check
 #   catches the e2e build it just made.
 #
@@ -170,7 +171,51 @@ jobs:
             -project CorralE2E.xcodeproj \
             -scheme CorralE2E \
             -destination 'platform=macOS' \
+            -skip-testing:CorralE2EUITests/PerformanceTests \
             -resultBundlePath "$RUNNER_TEMP/journeys.xcresult"
+
+      # Reported, not yet enforced (docs/04 §7): a budget fails the nightly only once it has a
+      # calibration run on this runner and has been missed three nights running.
+      - name: The performance budgets, measured
+        if: always()
+        working-directory: native/CorralE2E
+        run: |
+          xcodebuild test \
+            -project CorralE2E.xcodeproj \
+            -scheme CorralE2E \
+            -destination 'platform=macOS' \
+            -only-testing:CorralE2EUITests/PerformanceTests \
+            -resultBundlePath "$RUNNER_TEMP/performance.xcresult" \
+            | tee "$RUNNER_TEMP/performance.log"
+
+      # XCTest prints each measurement as "measured [metric, unit] average: …, values: […]".
+      # A test with no such line measured nothing, which fails rather than reporting less.
+      - name: Report the measurements
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/performance.log"
+          test -r "$log"
+          measured="$(grep -F "measured [" "$log")" || {
+            echo "::error::the performance tests printed no measurements"
+            exit 1
+          }
+          for test in testPerf01ColdStart testPerf02Summon testPerf03MemoryOverARun; do
+            if ! printf '%s\n' "$measured" | grep -q -F "PerformanceTests $test]"; then
+              echo "::error::$test measured nothing"
+              exit 1
+            fi
+          done
+          {
+            echo "## Performance, measured (not yet enforced)"
+            echo
+            echo "Budgets (docs/04 §7): cold start < 1.5 s, summon p95 < 150 ms, memory < 300 MB with 8 runs."
+            echo "Memory is the app's own process, not its WebKit processes, and one run, not 8."
+            echo
+            echo '```'
+            printf '%s\n' "$measured" | sed -E 's/^.*Test Case .-\[CorralE2EUITests\.PerformanceTests //'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$measured"
 
       # Each failure's screenshot, and the steps before it.
       - name: Keep the results
@@ -178,6 +223,9 @@ jobs:
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: journeys-xcresult
-          path: ${{ runner.temp }}/journeys.xcresult
+          path: |
+            ${{ runner.temp }}/journeys.xcresult
+            ${{ runner.temp }}/performance.xcresult
+            ${{ runner.temp }}/performance.log
           if-no-files-found: warn
           retention-days: 14

@@ -20,6 +20,8 @@ struct CorralPromptField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         let field = NSTextField(string: text)
+        // What the nightly's summon timing looks for (native/CorralE2E).
+        field.setAccessibilityIdentifier("corral.prompt-bar.field")
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -51,7 +53,9 @@ struct CorralPromptField: NSViewRepresentable {
         }
         if context.coordinator.focused != focusRequest, let window = field.window {
             context.coordinator.focused = focusRequest
-            window.makeFirstResponder(field)
+            if window.makeFirstResponder(field) {
+                CorralSignposts.summonEnded()
+            }
             (field.currentEditor() as? NSTextView)?.setSelectedRange(NSRange(location: min(cursor, (text as NSString).length), length: 0))
         }
     }

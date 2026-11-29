@@ -4,7 +4,9 @@ XCUITest drives the real, bundled Corral app through J0: add an xAI key, click G
 question, watch the ring and the hover card count time and spend, read the answer, send Grok back
 (`docs/04-test-plan.md` §6, TP-E2E-05). And through J1: rename Grok to Ada in the agent editor,
 give Ada a task, see its trace column above the corral, send it back (TP-E2E-06). What they share
-is in `UITests/Journeys.swift`. Every PR already checks each journey as a transcript
+is in `UITests/Journeys.swift`. `UITests/PerformanceTests.swift` measures the performance
+budgets on the same app (cold start, summon, memory; TP-PERF-01..03) and the nightly reports them
+in its job summary, not yet enforcing them. Every PR already checks each journey as a transcript
 (`native/CorralNative/Fixtures/journeys/`); this checks the running app around it: the Tauri
 shell starting the panel, the run loop, and AppKit turning real clicks into the corral's gestures.
 
