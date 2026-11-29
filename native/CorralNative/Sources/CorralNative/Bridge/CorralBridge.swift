@@ -132,6 +132,7 @@ enum CorralBridge {
         cards = CorralCardController(corralPanel: panel) { intent in
             MainActor.assumeIsolated { CorralBridge.emit(intent) }
         }
+        cards?.onLog = { CorralLog.note($0) }
         bar = CorralPromptBarController(corralPanel: panel, answer: promptBar, onIntent: { intent in
             MainActor.assumeIsolated { CorralBridge.emit(intent) }
         }, onOpen: {

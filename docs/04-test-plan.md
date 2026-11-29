@@ -524,6 +524,7 @@ Measured nightly on the bundled e2e app (`native/CorralE2E/UITests/PerformanceTe
 - **TP-PERF-02** Summon: the summon shortcut to the prompt bar's field taking the keyboard, by the app's "Summon" signpost (`XCTOSSignpostMetric`, 10 presses)
 - **TP-PERF-03** Memory over a run (`XCTMemoryMetric`, 3 runs). The e2e build has four agents, so this is one run at a time until it can hold eight. It counts the app's own process, not the main window's WebKit processes, which the < 300 MB total will need too
 - **TP-PERF-04** The signposts (`CorralSignposts`, `just native-test`): a summon interval ends once, ending one that never began does nothing, and a second press before the field is ready restarts it rather than leaving two open
+- **TP-LOG-01** The corral's log (`CorralLog`, unified log subsystem `com.studioacas.corral`, category `corral`): the card controller's hovers, pins, Esc and cards opening and closing, read back by the nightly with `log show`. A sent intent is logged by its kind only, never a task's prompt, a deny note or edited arguments
 
 ## 8. Environments and secrets in CI
 - PR CI uses **no real keys**: cassettes and fakes only. Forked PRs can't reach protected environments.
