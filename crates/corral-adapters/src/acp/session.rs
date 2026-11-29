@@ -1,7 +1,7 @@
 //! An ACP session: the handshake, a prompt turn and its streamed updates, and cancel.
 
 use super::AcpError;
-use super::host::{AcpHost, PermissionAsk, Permit, Refusing};
+use super::host::{AcpHost, PermissionAsk, Permit, Refusing, TerminalCall};
 use super::rpc::{Incoming, Reply, Rpc, RpcError};
 use corral_core::event::StepStatus;
 use futures_util::future::BoxFuture;
@@ -105,16 +105,15 @@ impl AcpSession {
         W: AsyncWrite + Send + Unpin + 'static,
     {
         let (updates, received) = mpsc::unbounded_channel();
-        let files = host.serves_files();
+        let (files, terminal) = (host.serves_files(), host.serves_terminal());
         let rpc = Rpc::start(read, write, Arc::new(Client { updates, host }));
-        // Files only when the host serves them through the gate; never the terminal yet
-        // (TP-ACP-08, 11).
+        // Files and the terminal only when the host serves them through the gate (TP-ACP-08, 11).
         let initialized = rpc
             .request(
                 "initialize",
                 json!({
                     "protocolVersion": PROTOCOL_VERSION,
-                    "clientCapabilities": {"fs": {"readTextFile": files, "writeTextFile": files}, "terminal": false},
+                    "clientCapabilities": {"fs": {"readTextFile": files, "writeTextFile": files}, "terminal": terminal},
                     "clientInfo": {"name": "Corral", "version": env!("CARGO_PKG_VERSION")}
                 }),
             )
@@ -286,8 +285,13 @@ impl Incoming for Client {
                     self.host.write(path, content).await?;
                     Ok(json!({}))
                 }
-                // Not advertised, so not served (TP-ACP-11).
-                _ => Err(RpcError::method_not_found(&method)),
+                other => match TerminalCall::of(other) {
+                    Some(call) if self.host.serves_terminal() => {
+                        self.host.terminal(call, params).await
+                    }
+                    // Not advertised, so not served (TP-ACP-11).
+                    Some(_) | None => Err(RpcError::method_not_found(&method)),
+                },
             }
         })
     }

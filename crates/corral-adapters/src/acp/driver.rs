@@ -10,7 +10,9 @@
 use super::host::{AcpHost, Gated, Refusing};
 use super::process::{AgentCommand, AgentProcess, scrubbed_env};
 use super::session::{AcpSession, AcpUpdate, StopReason};
+use super::terminal::Terminals;
 use crate::agent::ToolSetup;
+use corral_core::domain::ActionClass;
 use corral_core::event::{
     EventBody, FailureReason, ModelDelta, ModelResponse, PlanStep, PlanUpdated, RunCompleted,
     RunFailed,
@@ -25,6 +27,7 @@ pub struct AcpDriver {
     command: AgentCommand,
     grace: Duration,
     tools: Option<ToolSetup>,
+    terminals: Option<Arc<Terminals>>,
 }
 
 impl AcpDriver {
@@ -34,7 +37,17 @@ impl AcpDriver {
             command,
             grace: Duration::from_secs(2),
             tools: None,
+            terminals: None,
         }
+    }
+
+    /// The same, with Corral serving the agent's terminal through `terminals`, whose
+    /// [`Terminals::tool`] is in the `tools` gateway: each command starts only through the gate
+    /// (TP-ACP-08, 15). Needs [`Self::with_tools`].
+    #[must_use]
+    pub fn with_terminals(mut self, terminals: Arc<Terminals>) -> Self {
+        self.terminals = Some(terminals);
+        self
     }
 
     /// The same, with Corral serving the agent's files and deciding its permission requests
@@ -68,12 +81,14 @@ impl RunDriver for AcpDriver {
                     Arc::clone(&tools.desk),
                     Arc::clone(&tools.ids),
                 );
-                Arc::new(Gated::new(
-                    Arc::new(runner),
-                    sink.clone(),
-                    cancel.clone(),
-                    files,
-                ))
+                let gated = Gated::new(Arc::new(runner), sink.clone(), cancel.clone(), files);
+                let served = tools.gateway.class_of("acp.terminal") == Some(ActionClass::ExecShell);
+                match &self.terminals {
+                    Some(terminals) if served => {
+                        Arc::new(gated.with_terminals(Arc::clone(terminals)))
+                    }
+                    Some(_) | None => Arc::new(gated),
+                }
             }
             None => Arc::new(Refusing),
         };
@@ -89,6 +104,8 @@ async fn drive(
     cancel: CancelToken,
     host: Arc<dyn AcpHost>,
 ) {
+    // Whatever the run started stops with it, however it ends (dropped futures included).
+    let _finish = Finish(Arc::clone(&host));
     let env = scrubbed_env(&command, std::env::vars());
     let (mut process, stdout, stdin) = match AgentProcess::spawn(&command, env) {
         Ok(started) => started,
@@ -213,4 +230,13 @@ fn said(reason: StopReason) -> &'static str {
 fn fail(sink: &EventSink, reason: FailureReason, message: String) {
     // The run is over either way; a refused event is the log's to report.
     let _ = sink.emit(EventBody::RunFailed(RunFailed { reason, message }));
+}
+
+/// Lets the host go of what the run left running, when the run ends.
+struct Finish(Arc<dyn AcpHost>);
+
+impl Drop for Finish {
+    fn drop(&mut self) {
+        self.0.finish();
+    }
 }

@@ -293,7 +293,7 @@ async fn tp_acp_08_a_denied_command_never_starts() {
     assert!(!std::path::Path::new(&marker).exists());
     assert!(matches!(
         w.decisions().as_slice(),
-        [PolicyDecision::Ask, ..]
+        [PolicyDecision::Ask { .. }, ..]
     ));
 }
 
