@@ -108,6 +108,34 @@ impl ToolRunner {
         sink: &EventSink,
         cancel: &CancelToken,
     ) -> ToolAnswer {
+        self.call_inner(tool, args, sink, cancel).await.0
+    }
+
+    /// The same as [`ToolRunner::call`], for a caller that isn't a model: the tool's whole
+    /// output when it ran (not capped at [`crate::MODEL_OUTPUT_CAP`]), or the answer saying why
+    /// it didn't. An ACP agent reading a file gets the file, not a summary of it (TP-ACP-08).
+    pub async fn call_full(
+        &self,
+        tool: &str,
+        args: Value,
+        sink: &EventSink,
+        cancel: &CancelToken,
+    ) -> Result<String, ToolAnswer> {
+        match self.call_inner(tool, args, sink, cancel).await {
+            (_, Some(full)) => Ok(full),
+            (answer, None) => Err(answer),
+        }
+    }
+
+    /// Requests, decides and (if allowed) runs one call: the answer, and the whole output if it
+    /// ran.
+    async fn call_inner(
+        &self,
+        tool: &str,
+        args: Value,
+        sink: &EventSink,
+        cancel: &CancelToken,
+    ) -> (ToolAnswer, Option<String>) {
         let id = ToolCallId::from((self.ids)());
         let class = self.gateway.class_of(tool).unwrap_or(ActionClass::Unknown);
         let requested = EventBody::ToolRequested(ToolRequested {
@@ -117,7 +145,7 @@ impl ToolRunner {
             args: args.clone(),
         });
         if sink.emit(requested).is_err() {
-            return ToolAnswer::Stopped;
+            return (ToolAnswer::Stopped, None);
         }
         let mut action = Action::new(class, tool);
         if let Some(destination) = self.gateway.destination_of(tool, &args) {
@@ -125,12 +153,12 @@ impl ToolRunner {
         }
         let verdict = self.gate.check(ToolCall { action, args });
         if !decided(sink, &id, &verdict) {
-            return ToolAnswer::Stopped;
+            return (ToolAnswer::Stopped, None);
         }
         match verdict {
             Verdict::Allow(token) => self.run(id, token, sink).await,
             Verdict::Ask(pending) => self.ask(id, pending, sink, cancel).await,
-            Verdict::Deny { reason } => ToolAnswer::Denied { reason, note: None },
+            Verdict::Deny { reason } => (ToolAnswer::Denied { reason, note: None }, None),
         }
     }
 
@@ -141,7 +169,7 @@ impl ToolRunner {
         pending: PendingApproval,
         sink: &EventSink,
         cancel: &CancelToken,
-    ) -> ToolAnswer {
+    ) -> (ToolAnswer, Option<String>) {
         let class = pending.call().action.class;
         // The loop detector asked: say so first, so the card shows why.
         let text = match pending.repeated() {
@@ -187,20 +215,21 @@ impl ToolRunner {
                 },
             ),
             Waited::Unopened => {
-                return ToolAnswer::Denied {
+                let refused = ToolAnswer::Denied {
                     reason: "Corral couldn't open a checkpoint for this, so it didn't run.".into(),
                     note: None,
                 };
+                return (refused, None);
             }
-            Waited::Stopped => return ToolAnswer::Stopped,
+            Waited::Stopped => return (ToolAnswer::Stopped, None),
         };
         if !resolve(sink, checkpoint_id, resolution) {
-            return ToolAnswer::Stopped;
+            return (ToolAnswer::Stopped, None);
         }
         match then {
-            Then::Run(_) if cancel.is_cancelled() => ToolAnswer::Stopped,
+            Then::Run(_) if cancel.is_cancelled() => (ToolAnswer::Stopped, None),
             Then::Run(token) => self.run(id, token, sink).await,
-            Then::Answer(answer) => answer,
+            Then::Answer(answer) => (answer, None),
             Then::CancelRun => {
                 end(
                     sink,
@@ -208,7 +237,7 @@ impl ToolRunner {
                         by: CancelledBy::CheckpointExpired,
                     }),
                 );
-                ToolAnswer::Stopped
+                (ToolAnswer::Stopped, None)
             }
         }
     }
@@ -360,21 +389,27 @@ impl ToolRunner {
     }
 
     /// Runs an allowed call and logs its result.
-    async fn run(&self, id: ToolCallId, token: AllowToken, sink: &EventSink) -> ToolAnswer {
+    async fn run(
+        &self,
+        id: ToolCallId,
+        token: AllowToken,
+        sink: &EventSink,
+    ) -> (ToolAnswer, Option<String>) {
         let started = EventBody::ToolStarted(ToolStarted {
             tool_call_id: id.clone(),
         });
         if sink.emit(started).is_err() {
-            return ToolAnswer::Stopped;
+            return (ToolAnswer::Stopped, None);
         }
-        let (ok, output, answer) = match self.gateway.run(token).await {
+        let (ok, output, answer, full) = match self.gateway.run(token).await {
             Ok(out) => (
                 true,
-                Value::String(out.full),
+                Value::String(out.full.clone()),
                 ToolAnswer::Ran {
                     output: out.for_model,
                     truncated: out.truncated,
                 },
+                Some(out.full),
             ),
             Err(error) => {
                 let message = error.to_string();
@@ -382,6 +417,7 @@ impl ToolRunner {
                     false,
                     json!({ "error": message }),
                     ToolAnswer::Failed { message },
+                    None,
                 )
             }
         };
@@ -391,9 +427,9 @@ impl ToolRunner {
             output,
         });
         if sink.emit(result).is_err() {
-            return ToolAnswer::Stopped;
+            return (ToolAnswer::Stopped, None);
         }
-        answer
+        (answer, full)
     }
 }
 

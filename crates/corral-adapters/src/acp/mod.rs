@@ -2,17 +2,22 @@
 //! it opens a session with a CLI agent (Claude Code, Grok Build, Codex CLI, Gemini CLI, Devin)
 //! over the agent's stdio, sends it prompts and turns what it streams back into [`AcpUpdate`]s.
 //!
-//! The agent runs its own loop and tools, so it's only as gated as what Corral serves it. Until
-//! Corral serves an agent's file I/O and terminal through `ToolGateway` (TP-ACP-08, 09), it
-//! advertises neither, refuses those requests, and answers every permission request with
-//! "cancelled": the agent can't do anything Corral wasn't asked about (TP-ACP-11..14).
+//! The agent runs its own loop and tools, so it's only as gated as what Corral serves it. With an
+//! [`AcpHost`] that serves them ([`Gated`]), the agent's file reads and writes go through the
+//! run's `ToolRunner`, and each permission request is a gated call answered with a one-time
+//! option (TP-ACP-08, 09). Without one ([`Refusing`]), Corral advertises nothing, refuses file
+//! requests, and cancels every permission request (TP-ACP-11..14). The terminal isn't served yet.
 
 mod driver;
+mod host;
 mod process;
 mod rpc;
 mod session;
 
 pub use driver::AcpDriver;
+pub use host::{
+    AcpHost, Gated, PermissionAsk, Permit, Refusing, permission_tool, permission_tools,
+};
 pub use process::{AgentCommand, AgentProcess, PASSED_ON, STDERR_KEPT, scrubbed_env};
 pub use rpc::{MAX_LINE, RpcError};
 pub use session::{AcpSession, AcpUpdate, StopReason};
