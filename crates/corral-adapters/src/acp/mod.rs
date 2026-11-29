@@ -7,9 +7,13 @@
 //! advertises neither, refuses those requests, and answers every permission request with
 //! "cancelled": the agent can't do anything Corral wasn't asked about (TP-ACP-11..14).
 
+mod driver;
+mod process;
 mod rpc;
 mod session;
 
+pub use driver::AcpDriver;
+pub use process::{AgentCommand, AgentProcess, PASSED_ON, STDERR_KEPT, scrubbed_env};
 pub use rpc::{MAX_LINE, RpcError};
 pub use session::{AcpSession, AcpUpdate, StopReason};
 

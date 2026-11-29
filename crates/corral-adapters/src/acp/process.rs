@@ -1,0 +1,165 @@
+//! A CLI agent's process (security model T14, T26; TP-ACP-04, 05). Each agent runs in its own
+//! process group with a scrubbed environment: only the variables on [`PASSED_ON`], plus any the
+//! user mapped for that agent, so a key in Corral's environment never reaches it. Stopping it
+//! signals the whole group, so whatever the agent started stops too, and dropping an
+//! [`AgentProcess`] kills the group, so a run whose future is dropped can't leave it running.
+
+use super::AcpError;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+/// The variables Corral passes on from its own environment: what a CLI needs to find its tools,
+/// its home folder (and the agent's own sign-in there) and a locale. Nothing named after a key.
+pub const PASSED_ON: &[&str] = &[
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM",
+];
+
+/// How much of the agent's stderr Corral keeps, from the end, for the trace when it fails.
+pub const STDERR_KEPT: usize = 8 * 1024;
+
+/// How to start an agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentCommand {
+    /// The program, by absolute path.
+    pub program: PathBuf,
+    /// Its arguments.
+    pub args: Vec<String>,
+    /// The folder it works in.
+    pub cwd: PathBuf,
+    /// Variables the user mapped for this agent, on top of [`PASSED_ON`]. Shown in the agent's
+    /// permission summary (system design §11).
+    pub mapped: Vec<(String, String)>,
+}
+
+/// The environment `command` runs with: [`PASSED_ON`] taken from `parent`, then its mapped
+/// variables.
+pub fn scrubbed_env(
+    command: &AgentCommand,
+    parent: impl IntoIterator<Item = (String, String)>,
+) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = parent
+        .into_iter()
+        .filter(|(name, _)| PASSED_ON.contains(&name.as_str()))
+        .collect();
+    for (name, value) in &command.mapped {
+        env.retain(|(kept, _)| kept != name);
+        env.push((name.clone(), value.clone()));
+    }
+    env
+}
+
+/// A running agent.
+pub struct AgentProcess {
+    child: Child,
+    group: Option<u32>,
+    stderr: Arc<Mutex<Vec<u8>>>,
+}
+
+impl AgentProcess {
+    /// Starts `command` in its own process group with `env` (from [`scrubbed_env`]). Returns the
+    /// process and its stdout and stdin, for the ACP session.
+    pub fn spawn(
+        command: &AgentCommand,
+        env: Vec<(String, String)>,
+    ) -> Result<(Self, ChildStdout, ChildStdin), AcpError> {
+        let mut child = Command::new(&command.program)
+            .args(&command.args)
+            .current_dir(&command.cwd)
+            .env_clear()
+            .envs(env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| {
+                AcpError::Io(format!("couldn't start {}: {e}", command.program.display()))
+            })?;
+        let group = child.id();
+        let (Some(stdout), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
+            return Err(AcpError::Io("the agent's pipes weren't set up".into()));
+        };
+        let stderr = Arc::new(Mutex::new(Vec::new()));
+        if let Some(err) = child.stderr.take() {
+            tokio::spawn(keep_tail(err, stderr.clone()));
+        }
+        Ok((
+            Self {
+                child,
+                group,
+                stderr,
+            },
+            stdout,
+            stdin,
+        ))
+    }
+
+    /// The end of the agent's stderr, at most [`STDERR_KEPT`] bytes. Untrusted text.
+    pub fn stderr_tail(&self) -> String {
+        self.stderr
+            .lock()
+            .map(|kept| String::from_utf8_lossy(&kept).into_owned())
+            .unwrap_or_default()
+    }
+
+    /// Stops the agent and everything it started: SIGTERM to its process group, then SIGKILL
+    /// after `grace` if it hasn't exited (EV-STOP: within 2 s), then SIGKILL to anything it left
+    /// in the group. Afterwards the group is forgotten, so a reused number is never signalled.
+    pub async fn stop(&mut self, grace: Duration) {
+        self.signal("TERM");
+        if tokio::time::timeout(grace, self.child.wait())
+            .await
+            .is_err()
+        {
+            self.signal("KILL");
+            if let Err(e) = self.child.wait().await {
+                eprintln!("corral: couldn't reap an ACP agent after SIGKILL: {e}");
+            }
+        }
+        self.signal("KILL");
+        self.group = None;
+    }
+
+    fn signal(&self, signal: &str) {
+        let Some(group) = self.group else { return };
+        // `kill -s SIG -- -PGID` signals the whole group (macOS and Linux). An empty group makes
+        // `kill` fail, which is the outcome wanted, so only failing to run it is reported.
+        if let Err(e) = std::process::Command::new("/bin/kill")
+            .args(["-s", signal, "--", &format!("-{group}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            eprintln!("corral: couldn't signal an ACP agent's process group: {e}");
+        }
+    }
+}
+
+impl Drop for AgentProcess {
+    fn drop(&mut self) {
+        // A run whose future was dropped (Stop's force-drop) must not leave anything running.
+        // The leader hasn't been reaped, so its number still names this group.
+        self.signal("KILL");
+    }
+}
+
+async fn keep_tail(err: tokio::process::ChildStderr, kept: Arc<Mutex<Vec<u8>>>) {
+    let mut err = BufReader::new(err);
+    let mut chunk = [0_u8; 4096];
+    loop {
+        match err.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => {
+                let Ok(mut kept) = kept.lock() else { return };
+                kept.extend_from_slice(chunk.get(..n).unwrap_or(&[]));
+                let over = kept.len().saturating_sub(STDERR_KEPT);
+                kept.drain(..over);
+            }
+        }
+    }
+}
