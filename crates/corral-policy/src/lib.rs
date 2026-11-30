@@ -96,7 +96,8 @@ pub struct Action {
     pub outside_sandbox: bool,
     /// The call only asks for permission, for a call that comes next (an ACP agent's "may I edit
     /// plan.md?"). Approving it once also approves that one call: the next call of the same
-    /// class to exactly the same destination in the run (TP-POL-13).
+    /// class to exactly the same destination in the run (TP-POL-13). Normal risk, and shell
+    /// commands; never other high or critical classes.
     pub covers_next: bool,
 }
 
@@ -987,12 +988,12 @@ impl PendingApproval {
             }
             if remembered(&self.call.action) {
                 run.approved.insert(fingerprint(&self.call));
-                if self.call.action.covers_next
-                    && let Some(destination) = &self.call.action.destination
-                {
-                    run.announced
-                        .push((self.call.action.class, destination.clone()));
-                }
+            }
+            if announces(&self.call.action)
+                && let Some(destination) = &self.call.action.destination
+            {
+                run.announced
+                    .push((self.call.action.class, destination.clone()));
             }
         }
         Ok(AllowToken {
@@ -1173,6 +1174,13 @@ impl Gate {
 /// never a spend limit, whose numbers are the core's.
 fn remembered(action: &Action) -> bool {
     risk_of(action) == Risk::Normal && action.class != ActionClass::BudgetThreshold
+}
+
+/// Whether approving `action` once covers the call it announces (TP-POL-13): a permission
+/// request at normal risk, or for a shell command, whose request shows the exact command
+/// (decided 2026-11-29). Other high and critical classes ask for every call.
+fn announces(action: &Action) -> bool {
+    action.covers_next && (remembered(action) || action.class == ActionClass::ExecShell)
 }
 
 /// The same tool with the same arguments, whatever order their keys come in.

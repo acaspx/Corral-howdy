@@ -6,21 +6,25 @@
 //! [`AcpHost`] that serves them ([`Gated`]), the agent's file reads and writes go through the
 //! run's `ToolRunner`, and each permission request is a gated call answered with a one-time
 //! option (TP-ACP-08, 09). Without one ([`Refusing`]), Corral advertises nothing, refuses file
-//! requests, and cancels every permission request (TP-ACP-11..14). The terminal isn't served yet.
+//! requests, and cancels every permission request (TP-ACP-11..14). With [`Terminals`] too, the
+//! agent's terminal is served, each command starting only through the gate (TP-ACP-15).
 
 mod driver;
 mod host;
 mod process;
 mod rpc;
 mod session;
+mod terminal;
 
 pub use driver::AcpDriver;
 pub use host::{
-    AcpHost, Gated, PermissionAsk, Permit, Refusing, permission_tool, permission_tools,
+    AcpHost, Gated, PermissionAsk, Permit, Refusing, TerminalCall, permission_tool,
+    permission_tools,
 };
 pub use process::{AgentCommand, AgentProcess, PASSED_ON, STDERR_KEPT, scrubbed_env};
 pub use rpc::{MAX_LINE, RpcError};
 pub use session::{AcpSession, AcpUpdate, StopReason};
+pub use terminal::{OUTPUT_KEPT, Start, Terminals, command_line};
 
 /// What can go wrong talking to an ACP agent. Messages never carry secrets: an agent's own error
 /// message is untrusted text and is shown as such.

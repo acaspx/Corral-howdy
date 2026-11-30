@@ -3,8 +3,8 @@
 //! plan.md?" and then writes plan.md itself, through Corral. Approving such a call once also
 //! approves the one call it announces: the next call of the same class to exactly the same
 //! destination in that run, which uses the grant up. Everything else still asks: another
-//! destination or class, a second call, a call with no destination, high and critical classes,
-//! an edited or denied approval, a way out once the run is tainted, another permission request
+//! destination or class, a second call, a call with no destination, high and critical classes
+//! (except a shell command, whose request shows the exact command), an edited or denied approval, a way out once the run is tainted, another permission request
 //! (the identical one is already approved, TP-POL-08, and covers nothing more), and a new run.
 
 use corral_core::domain::ActionClass;
@@ -114,19 +114,37 @@ fn tp_pol_13_a_request_with_no_destination_covers_nothing() {
 }
 
 #[test]
-fn tp_pol_13_high_and_critical_requests_cover_nothing() {
+fn tp_pol_13_an_approved_command_covers_exactly_that_command_once() {
+    // Shell commands are high risk, but the request shows the exact command and starting it is
+    // the same action, so it asks once (decided 2026-11-29).
     let g = gate();
-    approve_once(&g, ask_for(ActionClass::ExecShell, Some("rm -rf build")));
-    assert!(asks(&g.check(effect(
-        ActionClass::ExecShell,
-        Some("rm -rf build"),
-        json!({"command": "rm -rf build"})
-    ))));
+    let start = |command: &str| {
+        effect(
+            ActionClass::ExecShell,
+            Some(command),
+            json!({"command": "/bin/sh", "args": ["-c", command]}),
+        )
+    };
+    approve_once(&g, ask_for(ActionClass::ExecShell, Some("npm test")));
+    assert!(asks(&g.check(start("npm test --watch"))), "another command");
+    assert!(!asks(&g.check(start("npm test"))));
+    assert!(asks(&g.check(start("npm test"))), "once");
+}
+
+#[test]
+fn tp_pol_13_other_high_and_critical_requests_cover_nothing() {
+    let g = gate();
     approve_once(&g, ask_for(ActionClass::DeleteLocal, Some("/w/plan.md")));
     assert!(asks(&g.check(effect(
         ActionClass::DeleteLocal,
         Some("/w/plan.md"),
         json!({"path": "/w/plan.md"})
+    ))));
+    approve_once(&g, ask_for(ActionClass::CommsSend, Some("me@example.test")));
+    assert!(asks(&g.check(effect(
+        ActionClass::CommsSend,
+        Some("me@example.test"),
+        json!({"to": "me@example.test"})
     ))));
 }
 

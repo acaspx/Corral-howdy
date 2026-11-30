@@ -126,16 +126,8 @@ impl AgentProcess {
     }
 
     fn signal(&self, signal: &str) {
-        let Some(group) = self.group else { return };
-        // `kill -s SIG -- -PGID` signals the whole group (macOS and Linux). An empty group makes
-        // `kill` fail, which is the outcome wanted, so only failing to run it is reported.
-        if let Err(e) = std::process::Command::new("/bin/kill")
-            .args(["-s", signal, "--", &format!("-{group}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-        {
-            eprintln!("corral: couldn't signal an ACP agent's process group: {e}");
+        if let Some(group) = self.group {
+            signal_group(group, signal);
         }
     }
 }
@@ -145,6 +137,20 @@ impl Drop for AgentProcess {
         // A run whose future was dropped (Stop's force-drop) must not leave anything running.
         // The leader hasn't been reaped, so its number still names this group.
         self.signal("KILL");
+    }
+}
+
+/// Sends `signal` to process group `group`. `kill -s SIG -- -PGID` signals the whole group (macOS
+/// and Linux). An empty group makes `kill` fail, which is the outcome wanted, so only failing to
+/// run it is reported.
+pub(crate) fn signal_group(group: u32, signal: &str) {
+    if let Err(e) = std::process::Command::new("/bin/kill")
+        .args(["-s", signal, "--", &format!("-{group}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
+        eprintln!("corral: couldn't signal a process group: {e}");
     }
 }
 
