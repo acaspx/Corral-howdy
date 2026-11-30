@@ -35,7 +35,8 @@ ADR-005's rule, unchanged.
 |---|---|---|---|
 | **ChatGPT Plus / Pro** | Sign in with ChatGPT, plan-usage scopes (open-source flow; Corral is MIT and runs locally). Corral's own agent loop calls the Responses API with the user's token | `native` | **Full**: every tool is a Corral function tool, as with a key |
 | **SuperGrok / X Premium+** | Corral launches xAI's `grok` (Grok Build), which signs in by itself (`grok login`). Corral never reads its credentials | `acp` | **Partial** (below) |
-| Claude Pro / Max | Not offered; API key only | – | – |
+| Claude Pro / Max | Not offered (Anthropic's terms) | – | – |
+| **Claude Code, on your Anthropic key** (added 2026-11-29) | Corral launches Claude Code through its ACP adapter (`@agentclientprotocol/claude-agent-acp`) on the user's Anthropic API key, never a Claude plan | `acp` | **Partial** (below) |
 | Muse, dots | Linked apps, open-in-app only (ADR-005) | `linked` | None |
 
 - **ChatGPT's tokens are Corral's secrets.** The access and refresh tokens go in a Keychain item
@@ -54,6 +55,19 @@ ADR-005's rule, unchanged.
   - **Gaps:** its search and directory listing still read the disk directly, its web tools run on
     xAI's side, and allow rules in the user's or the project's Grok config can pre-approve a
     tool (T22). The deploy sheet and the agent card list these.
+- **Claude Code runs on a key, and can't find a Claude sign-in** (TP-ACP-06, 16):
+  - **The key** comes from the Keychain when the run starts and goes only to the adapter's
+    process as `ANTHROPIC_API_KEY`, never to the commands it runs through Corral's terminal.
+  - **A config folder of Corral's own** (`CLAUDE_CONFIG_DIR`), so it never reads the user's
+    Claude sign-in, nor the allow rules or default mode in their own Claude settings.
+  - **The mode that asks.** The session is kept in `default`: another mode is switched back, an
+    adapter that won't switch doesn't run, and one that switches mid-run is stopped.
+  - **Pinned** by its entry file's path and SHA-256 (T23); the pin doesn't cover the packages it
+    loads.
+  - **Gaps:** its own search, listing and web tools don't go through Corral, and a project's
+    `.claude` settings can pre-approve a tool (T22). The deploy sheet and the agent card list
+    these. Because it runs on a key, Corral's dollar limits apply to it; the key's own Console
+    spend limit is the backstop.
 - **Spend becomes usage.** A subscription has no per-token price, so dollar caps don't apply to
   these agents. Their card shows the plan's usage where the vendor reports it. The run limits
   that aren't money (turns, time, the loop limit) still apply. A usage-limit error stops the run
@@ -65,8 +79,9 @@ ADR-005's rule, unchanged.
 ## Consequences
 - **New adapter work in M5.** ChatGPT plan usage is a small change to the Responses client: the
   plan's route takes no `max_output_tokens` and wants `input` as an array. It also needs the
-  sign-in flow (loopback redirect, PKCE) in the shell and the Keychain item. Grok Build is the
-  first `acp` agent, ahead of Claude Code, Codex CLI, Gemini CLI and Devin.
+  sign-in flow (loopback redirect, PKCE) in the shell and the Keychain item. Claude Code, on a
+  key, is the first `acp` agent built (decided 2026-11-29), then Codex CLI on a ChatGPT plan,
+  Grok Build, Gemini CLI and Devin.
 - **New threats:** T31, subscription tokens; T32, an ACP agent reading outside the gate. The
   security model has both.
 - **OpenAI's terms for Sign in with ChatGPT apply:** plan use is free to the user, the app uses its
@@ -77,7 +92,9 @@ ADR-005's rule, unchanged.
 - **Calling xAI's API with the Grok Build login.** That would give Grok full gating in Corral's
   own loop, but it means reading another app's credentials. If xAI publishes an official sign-in
   for third-party apps, Grok moves to `native`.
-- **Claude through the Agent SDK on a subscription.** Anthropic's terms forbid it.
+- **Claude through the Agent SDK on a subscription.** Anthropic's terms forbid it. That includes
+  letting Claude Code inside Corral use the user's own Claude sign-in, which is why it gets a
+  config folder of its own.
 - **Muse through an unofficial wrapper.** That is exactly what ADR-005 rules out.
 
 ## Sources (checked 2026-11-25)
@@ -89,3 +106,5 @@ ADR-005's rule, unchanged.
 - OpenAI, Sign in with ChatGPT terms: https://openai.com/policies/sign-in-with-chatgpt-terms/
 - Meta opens Muse connectors: https://runtimewire.com/article/meta-opens-muse-connectors-developers
 - Anthropic's subscription terms, summarised: https://autonomee.ai/blog/claude-code-terms-of-service-explained/
+- Anthropic, Claude Code legal and compliance (third-party apps and plan credentials, checked 2026-11-29): https://code.claude.com/docs/en/legal-and-compliance
+- Anthropic, Agent SDK overview (API key authentication): https://code.claude.com/docs/en/agent-sdk/overview

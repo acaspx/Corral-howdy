@@ -15,6 +15,7 @@ corral-tools = { path = "../corral-tools" }
 corral-secrets = { path = "../corral-secrets" }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "io-util", "process"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

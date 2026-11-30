@@ -7,7 +7,9 @@
 //! There's no dollar spend: a CLI agent bills its own plan. What it does with files and commands
 //! is gated only as far as the ACP session lets Corral see it (TP-ACP-06, 10).
 
+use super::AcpError;
 use super::host::{AcpHost, Gated, Refusing};
+use super::pin::sha256_file;
 use super::process::{AgentCommand, AgentProcess, scrubbed_env};
 use super::session::{AcpSession, AcpUpdate, StopReason};
 use super::terminal::Terminals;
@@ -18,36 +20,55 @@ use corral_core::event::{
     RunFailed,
 };
 use corral_core::supervisor::{CancelToken, EventSink, RunDriver, RunFuture, RunRequest};
+use corral_secrets::{Provider, SecretStore};
 use corral_tools::ToolRunner;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Runs one ACP agent.
 pub struct AcpDriver {
-    command: AgentCommand,
-    grace: Duration,
+    launch: Launch,
     tools: Option<ToolSetup>,
     terminals: Option<Arc<Terminals>>,
+}
+
+/// How each run starts the agent.
+#[derive(Clone)]
+struct Launch {
+    command: AgentCommand,
+    grace: Duration,
+    /// The program's SHA-256, as it was when it was added (T23).
+    pin: Option<String>,
+    /// A key the agent gets in its environment, read when the run starts.
+    key: Option<KeyVar>,
+    /// The permission mode that asks, which the agent must stay in (TP-ACP-06).
+    mode: Option<String>,
+    /// What to check when the agent says it isn't signed in.
+    sign_in: Option<String>,
+}
+
+#[derive(Clone)]
+struct KeyVar {
+    var: String,
+    provider: Provider,
+    store: Arc<dyn SecretStore>,
 }
 
 impl AcpDriver {
     /// The agent `command` starts, stopped within 2 s.
     pub fn new(command: AgentCommand) -> Self {
         Self {
-            command,
-            grace: Duration::from_secs(2),
+            launch: Launch {
+                command,
+                grace: Duration::from_secs(2),
+                pin: None,
+                key: None,
+                mode: None,
+                sign_in: None,
+            },
             tools: None,
             terminals: None,
         }
-    }
-
-    /// The same, with Corral serving the agent's terminal through `terminals`, whose
-    /// [`Terminals::tool`] is in the `tools` gateway: each command starts only through the gate
-    /// (TP-ACP-08, 15). Needs [`Self::with_tools`].
-    #[must_use]
-    pub fn with_terminals(mut self, terminals: Arc<Terminals>) -> Self {
-        self.terminals = Some(terminals);
-        self
     }
 
     /// The same, with Corral serving the agent's files and deciding its permission requests
@@ -60,17 +81,76 @@ impl AcpDriver {
         self
     }
 
+    /// The same, with Corral serving the agent's terminal through `terminals`, whose
+    /// [`Terminals::tool`] is in the `tools` gateway: each command starts only through the gate
+    /// (TP-ACP-08, 15). Needs [`Self::with_tools`].
+    #[must_use]
+    pub fn with_terminals(mut self, terminals: Arc<Terminals>) -> Self {
+        self.terminals = Some(terminals);
+        self
+    }
+
     /// The same, stopped within `grace`.
     #[must_use]
     pub fn with_grace(mut self, grace: Duration) -> Self {
-        self.grace = grace;
+        self.launch.grace = grace;
+        self
+    }
+
+    /// The same, started with `args` instead.
+    #[must_use]
+    pub fn with_args(mut self, args: Vec<String>) -> Self {
+        self.launch.command.args = args;
+        self
+    }
+
+    /// The same, started only while its program still has SHA-256 `sha256` (lowercase hex), as
+    /// when it was added (TP-MAN-04, T23). Corral runs the program's resolved path, the file it
+    /// hashed.
+    #[must_use]
+    pub fn with_pin(mut self, sha256: impl Into<String>) -> Self {
+        self.launch.pin = Some(sha256.into());
+        self
+    }
+
+    /// The same, with `provider`'s key from `store` in the agent's environment as `var`. It's
+    /// read when each run starts and goes only to the agent's process, never to its commands; a
+    /// run without one doesn't start.
+    #[must_use]
+    pub fn with_key(
+        mut self,
+        var: impl Into<String>,
+        provider: Provider,
+        store: Arc<dyn SecretStore>,
+    ) -> Self {
+        self.launch.key = Some(KeyVar {
+            var: var.into(),
+            provider,
+            store,
+        });
+        self
+    }
+
+    /// The same, kept in permission mode `mode`, the one that asks (TP-ACP-06): a session that
+    /// opens in another mode is switched to it, an agent that won't switch doesn't run, and one
+    /// that switches away mid-run is stopped.
+    #[must_use]
+    pub fn with_mode(mut self, mode: impl Into<String>) -> Self {
+        self.launch.mode = Some(mode.into());
+        self
+    }
+
+    /// The same, saying `hint` when the agent says it isn't signed in.
+    #[must_use]
+    pub fn with_sign_in_hint(mut self, hint: impl Into<String>) -> Self {
+        self.launch.sign_in = Some(hint.into());
         self
     }
 }
 
 impl RunDriver for AcpDriver {
     fn run(&self, request: RunRequest, sink: EventSink, cancel: CancelToken) -> RunFuture {
-        let (command, grace) = (self.command.clone(), self.grace);
+        let launch = self.launch.clone();
         let host: Arc<dyn AcpHost> = match &self.tools {
             Some(tools) => {
                 let files = tools.gateway.class_of("fs.read").is_some()
@@ -92,13 +172,12 @@ impl RunDriver for AcpDriver {
             }
             None => Arc::new(Refusing),
         };
-        Box::pin(async move { drive(command, grace, request.prompt, sink, cancel, host).await })
+        Box::pin(async move { drive(launch, request.prompt, sink, cancel, host).await })
     }
 }
 
 async fn drive(
-    command: AgentCommand,
-    grace: Duration,
+    launch: Launch,
     prompt: String,
     sink: EventSink,
     cancel: CancelToken,
@@ -106,7 +185,14 @@ async fn drive(
 ) {
     // Whatever the run started stops with it, however it ends (dropped futures included).
     let _finish = Finish(Arc::clone(&host));
-    let env = scrubbed_env(&command, std::env::vars());
+    let grace = launch.grace;
+    let (command, env) = match prepare(&launch) {
+        Ok(prepared) => prepared,
+        Err(message) => {
+            fail(&sink, FailureReason::Adapter, message);
+            return;
+        }
+    };
     let (mut process, stdout, stdin) = match AgentProcess::spawn(&command, env) {
         Ok(started) => started,
         Err(e) => {
@@ -125,8 +211,24 @@ async fn drive(
             return;
         }
     };
-    let (session, mut updates) = match opened {
+    let (mut session, mut updates) = match opened {
         Ok(opened) => opened,
+        Err(AcpError::Agent {
+            code: -32000,
+            message,
+        }) if message.to_lowercase().contains("auth") => {
+            let hint = launch
+                .sign_in
+                .as_deref()
+                .unwrap_or("Sign in to it in its own app, then try again.");
+            fail(
+                &sink,
+                FailureReason::Adapter,
+                format!("The agent says it isn't signed in ({message}). {hint}"),
+            );
+            process.stop(grace).await;
+            return;
+        }
         Err(e) => {
             fail(
                 &sink,
@@ -137,6 +239,21 @@ async fn drive(
             return;
         }
     };
+    if let Some(want) = &launch.mode
+        && let Some(now) = session.mode().map(str::to_owned)
+        && now != *want
+        && let Err(e) = session.set_mode(want).await
+    {
+        fail(
+            &sink,
+            FailureReason::Adapter,
+            format!(
+                "The agent opened in its {now} permission mode and wouldn't switch to {want}, the one that asks, so Corral didn't run it ({e})."
+            ),
+        );
+        process.stop(grace).await;
+        return;
+    }
     let mut text = String::new();
     let turn = session.prompt(&prompt);
     tokio::pin!(turn);
@@ -144,6 +261,16 @@ async fn drive(
         tokio::select! {
             ended = &mut turn => break Some(ended),
             Some(update) = updates.recv() => {
+                if let (AcpUpdate::ModeChanged { mode }, Some(want)) = (&update, &launch.mode)
+                    && mode != want
+                {
+                    fail(
+                        &sink,
+                        FailureReason::Adapter,
+                        format!("The agent switched to its {mode} permission mode, which doesn't ask, so Corral stopped it."),
+                    );
+                    break None;
+                }
                 if !forward(&sink, update, &mut text) {
                     break None;
                 }
@@ -212,8 +339,48 @@ fn forward(sink: &EventSink, update: AcpUpdate, text: &mut String) -> bool {
         // Shown on the card once permissions go through checkpoints (TP-ACP-09, 10).
         AcpUpdate::ToolCall { .. }
         | AcpUpdate::PermissionRefused { .. }
+        | AcpUpdate::ModeChanged { .. }
         | AcpUpdate::Skipped { .. } => true,
     }
+}
+
+/// The command to run and its environment, or why the run doesn't start: a program that no
+/// longer matches its pin, or a key that isn't there.
+fn prepare(launch: &Launch) -> Result<(AgentCommand, Vec<(String, String)>), String> {
+    let mut command = launch.command.clone();
+    if let Some(pin) = &launch.pin {
+        let resolved = std::fs::canonicalize(&command.program).map_err(|e| {
+            format!(
+                "Corral can't find the agent's program at {}: {e}",
+                command.program.display()
+            )
+        })?;
+        let now = sha256_file(&resolved)
+            .map_err(|e| format!("Corral couldn't read {}: {e}", resolved.display()))?;
+        if !now.eq_ignore_ascii_case(pin) {
+            return Err(format!(
+                "The agent's program at {} has changed since it was added, so Corral didn't start it. Add it again to approve the new one.",
+                resolved.display()
+            ));
+        }
+        command.program = resolved;
+    }
+    let mut env = scrubbed_env(&command, std::env::vars());
+    if let Some(key) = &launch.key {
+        let name = key.provider.display_name();
+        let secret = match key.store.get(key.provider) {
+            Ok(Some(secret)) => secret,
+            Ok(None) => {
+                return Err(format!(
+                    "There's no {name} key in Settings, and this agent runs on one, so Corral didn't start it."
+                ));
+            }
+            Err(e) => return Err(format!("Corral couldn't read the {name} key: {e}")),
+        };
+        env.retain(|(var, _)| *var != key.var);
+        env.push((key.var.clone(), secret.expose().to_owned()));
+    }
+    Ok((command, env))
 }
 
 fn said(reason: StopReason) -> &'static str {

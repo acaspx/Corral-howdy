@@ -9,18 +9,22 @@
 //! requests, and cancels every permission request (TP-ACP-11..14). With [`Terminals`] too, the
 //! agent's terminal is served, each command starting only through the gate (TP-ACP-15).
 
+mod claude_code;
 mod driver;
 mod host;
+mod pin;
 mod process;
 mod rpc;
 mod session;
 mod terminal;
 
+pub use claude_code::ClaudeCode;
 pub use driver::AcpDriver;
 pub use host::{
     AcpHost, Gated, PermissionAsk, Permit, Refusing, TerminalCall, permission_tool,
     permission_tools,
 };
+pub use pin::sha256_file;
 pub use process::{AgentCommand, AgentProcess, PASSED_ON, STDERR_KEPT, scrubbed_env};
 pub use rpc::{MAX_LINE, RpcError};
 pub use session::{AcpSession, AcpUpdate, StopReason};

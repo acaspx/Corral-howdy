@@ -123,18 +123,24 @@ impl World {
     fn said(&self) -> String {
         self.bodies()
             .into_iter()
-            .filter_map(|b| match b {
-                EventBody::ModelDelta(d) => Some(d.text),
-                _ => None,
+            .filter_map(|b| {
+                if let EventBody::ModelDelta(d) = b {
+                    Some(d.text)
+                } else {
+                    None
+                }
             })
             .collect()
     }
 
     /// The run's failure, if it failed.
     fn failed(&self) -> Option<(FailureReason, String)> {
-        self.bodies().into_iter().find_map(|b| match b {
-            EventBody::RunFailed(f) => Some((f.reason, f.message)),
-            _ => None,
+        self.bodies().into_iter().find_map(|b| {
+            if let EventBody::RunFailed(f) = b {
+                Some((f.reason, f.message))
+            } else {
+                None
+            }
         })
     }
 
