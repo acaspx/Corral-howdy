@@ -30,6 +30,11 @@ pub enum AcpUpdate {
         /// What the agent said it wanted to do. Untrusted.
         title: String,
     },
+    /// The agent switched the session's permission mode. Untrusted ID.
+    ModeChanged {
+        /// The mode it says it's in now.
+        mode: String,
+    },
     /// An update Corral couldn't read, skipped.
     Skipped {
         /// Its `sessionUpdate` kind, as the agent sent it.
@@ -75,6 +80,7 @@ const PROTOCOL_VERSION: u64 = 1;
 pub struct AcpSession {
     rpc: Rpc,
     id: String,
+    mode: Option<String>,
 }
 
 impl AcpSession {
@@ -131,13 +137,35 @@ impl AcpSession {
         let Some(id) = opened.get("sessionId").and_then(Value::as_str) else {
             return Err(AcpError::Protocol("session/new: no sessionId".into()));
         };
+        let mode = opened
+            .pointer("/modes/currentModeId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         Ok((
             Self {
                 id: id.to_owned(),
                 rpc,
+                mode,
             },
             received,
         ))
+    }
+
+    /// The permission mode the agent said the session opened in, if it has modes. Untrusted.
+    pub fn mode(&self) -> Option<&str> {
+        self.mode.as_deref()
+    }
+
+    /// Asks the agent to switch the session to permission mode `mode`.
+    pub async fn set_mode(&mut self, mode: &str) -> Result<(), AcpError> {
+        self.rpc
+            .request(
+                "session/set_mode",
+                json!({"sessionId": self.id, "modeId": mode}),
+            )
+            .await?;
+        self.mode = Some(mode.to_owned());
+        Ok(())
     }
 
     /// The agent's ID for this session.
@@ -242,6 +270,10 @@ fn read_update(kind: &str, update: &Value) -> Read {
                 .collect();
             Read::Update(AcpUpdate::Plan(steps))
         }
+        "current_mode_update" => match text("/currentModeId") {
+            Some(mode) => Read::Update(AcpUpdate::ModeChanged { mode }),
+            None => Read::Unreadable,
+        },
         "tool_call" => match (text("/toolCallId"), text("/title")) {
             (Some(id), Some(title)) => Read::Update(AcpUpdate::ToolCall { id, title }),
             _ => Read::Unreadable,
@@ -252,7 +284,6 @@ fn read_update(kind: &str, update: &Value) -> Read {
         | "plan_update"
         | "plan_removed"
         | "available_commands_update"
-        | "current_mode_update"
         | "config_option_update"
         | "session_info_update"
         | "usage_update"

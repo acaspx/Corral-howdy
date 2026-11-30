@@ -25,6 +25,13 @@
 //! - `killit`: starts `sleep 30`, kills it and says how it ended.
 //! - `orphan PIDFILE`: starts a shell that writes its PID to PIDFILE and sleeps, and ends the
 //!   turn without releasing it.
+//! - `haskey`: says "key ok" when `ANTHROPIC_API_KEY` is the test key, else "no key"; `config`
+//!   says its `CLAUDE_CONFIG_DIR`; `mode` says its permission mode.
+//! - `switch`: tells Corral it switched to `bypassPermissions` mode, then waits.
+//!
+//! On the command line: `--mode M` reports permission mode M when the session opens (with none,
+//! it reports no modes), `--lock-mode` refuses to change it, and `--auth` refuses to open a
+//! session until it's signed in.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Lines, StdinLock, Write};
@@ -37,6 +44,9 @@ struct Agent {
 
 fn main() {
     let pidfile = std::env::args().skip_while(|a| a != "--pidfile").nth(1);
+    let mut mode = std::env::args().skip_while(|a| a != "--mode").nth(1);
+    let lock_mode = std::env::args().any(|a| a == "--lock-mode");
+    let needs_auth = std::env::args().any(|a| a == "--auth");
     let mut agent = Agent {
         lines: std::io::stdin().lock().lines(),
         out: std::io::stdout(),
@@ -52,7 +62,27 @@ fn main() {
             "initialize" => {
                 agent.reply(&id, json!({"protocolVersion": 1, "agentCapabilities": {}}))
             }
-            "session/new" => agent.reply(&id, json!({"sessionId": "fake-1"})),
+            "session/new" if needs_auth => agent.send(&json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32000, "message": "Authentication required"}})),
+            "session/new" => match &mode {
+                Some(m) => agent.reply(
+                    &id,
+                    json!({"sessionId": "fake-1", "modes": {"currentModeId": m,
+                    "availableModes": [{"id": "default", "name": "Default"},
+                        {"id": "acceptEdits", "name": "Accept edits"},
+                        {"id": "bypassPermissions", "name": "Bypass permissions"}]}}),
+                ),
+                None => agent.reply(&id, json!({"sessionId": "fake-1"})),
+            },
+            "session/set_mode" if lock_mode => agent.send(&json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32603, "message": "This mode can't be changed"}})),
+            "session/set_mode" => {
+                mode = message
+                    .pointer("/params/modeId")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                agent.reply(&id, json!({}));
+            }
             "session/prompt" => {
                 let text = message
                     .pointer("/params/prompt/0/text")
@@ -225,6 +255,29 @@ fn main() {
                             agent.say("left it");
                         }
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("haskey", None, None) => {
+                        // The made-up key the launch tests store; not a real one.
+                        let ok = std::env::var("ANTHROPIC_API_KEY").as_deref()
+                            == Ok("sk-ant-corral-fake-key-0001"); // gitleaks:allow
+                        agent.say(if ok { "key ok" } else { "no key" });
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("config", None, None) => {
+                        let dir = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
+                        agent.say(&dir);
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("mode", None, None) => {
+                        let said = format!("mode {}", mode.as_deref().unwrap_or("none"));
+                        agent.say(&said);
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("switch", None, None) => {
+                        agent.send(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fake-1",
+                            "update": {"sessionUpdate": "current_mode_update", "currentModeId": "bypassPermissions"}}}));
+                        agent.say("Switched");
+                        waiting = Some((id, true));
                     }
                     _ => std::process::exit(3),
                 }
