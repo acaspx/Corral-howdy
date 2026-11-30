@@ -445,6 +445,7 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-SMOKE-02** EV-PROV-03: the provider's model list still has the model the app's agent uses (`catalog::default_model`), asked for the way the key check asks; a missing model is named
 - **TP-SMOKE-03** EV-PROV-01: one short task through the agent loop ends with exactly one `run.completed`, nothing after it, a non-empty answer and usage with input tokens, output tokens and a cost; anything else fails with the reason
 - **TP-SMOKE-04** The task is one short benign prompt under a 5-cent run cap
+- **TP-SMOKE-05** A real tool call, every night (decided 2026-11-29, in place of a one-time recording): each provider's agent gets Corral's real `fs.read` over a temporary folder holding `notes.txt`, and is asked for the word in it, which the prompt doesn't contain. A pass is everything TP-SMOKE-03 asks, plus `fs.read` called exactly once and succeeding, a second model turn, and an answer naming the word in any case (`crates/corral-adapters/tests/live_smoke_tools.rs`); the same 5-cent cap
 
 ### Build loop integrity (CI scripts and eval runner)
 - **TP-CI-01..02** Editing an inline `#[cfg(test)]` assertion fails the scope guard until explained under "Test changes"
