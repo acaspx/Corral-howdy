@@ -11,13 +11,13 @@ use super::AcpError;
 use super::host::{AcpHost, Gated, Refusing};
 use super::pin::sha256_file;
 use super::process::{AgentCommand, AgentProcess, scrubbed_env};
-use super::session::{AcpSession, AcpUpdate, StopReason};
+use super::session::{AcpSession, AcpUpdate, StopReason, TurnUsage};
 use super::terminal::Terminals;
 use crate::agent::ToolSetup;
 use corral_core::domain::ActionClass;
 use corral_core::event::{
     EventBody, FailureReason, ModelDelta, ModelResponse, PlanStep, PlanUpdated, RunCompleted,
-    RunFailed,
+    RunFailed, UsageReported,
 };
 use corral_core::supervisor::{CancelToken, EventSink, RunDriver, RunFuture, RunRequest};
 use corral_secrets::{Provider, SecretStore};
@@ -52,6 +52,8 @@ struct Launch {
     config_files: Vec<(PathBuf, String)>,
     /// A folder put first on the agent's `PATH`.
     path_prefix: Option<PathBuf>,
+    /// Whether the cost the agent reports counts: it bills by the token (TP-ACP-17).
+    reported_cost: bool,
 }
 
 #[derive(Clone)]
@@ -75,6 +77,7 @@ impl AcpDriver {
                 session_meta: None,
                 config_files: Vec::new(),
                 path_prefix: None,
+                reported_cost: false,
             },
             tools: None,
             terminals: None,
@@ -178,6 +181,15 @@ impl AcpDriver {
     #[must_use]
     pub fn with_path_prefix(mut self, dir: &std::path::Path) -> Self {
         self.launch.path_prefix = Some(dir.to_path_buf());
+        self
+    }
+
+    /// The same, counting the running cost the agent reports, in USD, as the run's spend: for an
+    /// agent that bills by the token on the user's key (Claude Code). It arrives when a turn ends,
+    /// so it's counted, not enforced, mid-task (TP-ACP-17).
+    #[must_use]
+    pub fn with_reported_cost(mut self) -> Self {
+        self.launch.reported_cost = true;
         self
     }
 
@@ -298,7 +310,9 @@ async fn drive(
         return;
     }
     let mut text = String::new();
-    let turn = session.prompt(&prompt);
+    // The session's latest running cost, in micro-USD.
+    let mut cost: Option<u64> = None;
+    let turn = session.prompt_turn(&prompt);
     tokio::pin!(turn);
     let ended = loop {
         tokio::select! {
@@ -314,6 +328,7 @@ async fn drive(
                     );
                     break None;
                 }
+                note_cost(&update, &mut cost);
                 if !forward(&sink, update, &mut text) {
                     break None;
                 }
@@ -329,10 +344,19 @@ async fn drive(
         }
     };
     while let Ok(update) = updates.try_recv() {
+        note_cost(&update, &mut cost);
         if !forward(&sink, update, &mut text) {
             break;
         }
     }
+    let ended = ended.map(|ended| {
+        ended.map(|(reason, usage)| {
+            if reason != StopReason::Cancelled || !cancel.is_cancelled() {
+                report_usage(&sink, usage, launch.reported_cost.then_some(cost).flatten());
+            }
+            reason
+        })
+    });
     process.stop(grace / 2).await;
     match ended {
         // Cancelled, or the log refused an event: the supervisor closes the run out.
@@ -383,6 +407,7 @@ fn forward(sink: &EventSink, update: AcpUpdate, text: &mut String) -> bool {
         AcpUpdate::ToolCall { .. }
         | AcpUpdate::PermissionRefused { .. }
         | AcpUpdate::ModeChanged { .. }
+        | AcpUpdate::Cost { .. }
         | AcpUpdate::Skipped { .. } => true,
     }
 }
@@ -447,6 +472,37 @@ fn prepare(launch: &Launch) -> Result<(AgentCommand, Vec<(String, String)>), Str
         env.push((key.var.clone(), secret.expose().to_owned()));
     }
     Ok((command, env))
+}
+
+/// Keeps the latest running cost the agent reported, in USD only.
+fn note_cost(update: &AcpUpdate, cost: &mut Option<u64>) {
+    if let AcpUpdate::Cost { amount, currency } = update
+        && currency == "USD"
+        && amount.is_finite()
+        && *amount >= 0.0
+    {
+        // Rounded up to the micro-USD; `as` saturates at the largest u64.
+        *cost = Some((amount * 1_000_000.0).ceil() as u64);
+    }
+}
+
+/// Logs what the turn used, if the agent said: its tokens, and `cost` when it counts.
+fn report_usage(sink: &EventSink, usage: Option<TurnUsage>, cost: Option<u64>) {
+    if usage.is_none() && cost.is_none() {
+        return;
+    }
+    let usage = usage.unwrap_or(TurnUsage {
+        input_tokens: 0,
+        output_tokens: 0,
+    });
+    let reported = sink.emit(EventBody::UsageReported(UsageReported {
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        cost_micro_usd: cost.unwrap_or(0),
+    }));
+    if let Err(e) = reported {
+        eprintln!("corral: couldn't record what an ACP agent spent: {e}");
+    }
 }
 
 fn said(reason: StopReason) -> &'static str {

@@ -27,7 +27,7 @@ pub use host::{
 pub use pin::sha256_file;
 pub use process::{AgentCommand, AgentProcess, PASSED_ON, STDERR_KEPT, scrubbed_env};
 pub use rpc::{MAX_LINE, RpcError};
-pub use session::{AcpSession, AcpUpdate, StopReason};
+pub use session::{AcpSession, AcpUpdate, StopReason, TurnUsage};
 pub use terminal::{OUTPUT_KEPT, Start, Terminals, command_line};
 
 /// What can go wrong talking to an ACP agent. Messages never carry secrets: an agent's own error

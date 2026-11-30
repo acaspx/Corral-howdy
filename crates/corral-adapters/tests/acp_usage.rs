@@ -74,14 +74,12 @@ async fn run(driver: AcpDriver, prompt: &str) -> Vec<EventBody> {
     tokio::time::timeout(Duration::from_secs(20), sup.wait_idle())
         .await
         .expect("the run ends");
-    let bodies = log
-        .0
+    log.0
         .lock()
         .expect("log")
         .iter()
         .map(|e| e.body.clone())
-        .collect();
-    bodies
+        .collect()
 }
 
 fn usage(bodies: &[EventBody]) -> Vec<UsageReported> {

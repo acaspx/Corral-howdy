@@ -85,6 +85,7 @@ impl ClaudeCode {
             .with_key(Self::KEY_VAR, Provider::Anthropic, keys)
             .with_mode(Self::MODE)
             .with_sign_in_hint(Self::SIGN_IN_HINT)
+            .with_reported_cost()
             .with_session_meta(
                 json!({"claudeCode": {"options": {"allowDangerouslySkipPermissions": false}}}),
             )
