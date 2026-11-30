@@ -22,6 +22,7 @@ use corral_core::event::{
 use corral_core::supervisor::{CancelToken, EventSink, RunDriver, RunFuture, RunRequest};
 use corral_secrets::{Provider, SecretStore};
 use corral_tools::ToolRunner;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -45,6 +46,10 @@ struct Launch {
     mode: Option<String>,
     /// What to check when the agent says it isn't signed in.
     sign_in: Option<String>,
+    /// The session's `_meta`: options the agent takes from its host.
+    session_meta: Option<serde_json::Value>,
+    /// Files of Corral's the agent reads its settings from, written before each run.
+    config_files: Vec<(PathBuf, String)>,
 }
 
 #[derive(Clone)]
@@ -65,6 +70,8 @@ impl AcpDriver {
                 key: None,
                 mode: None,
                 sign_in: None,
+                session_meta: None,
+                config_files: Vec::new(),
             },
             tools: None,
             terminals: None,
@@ -140,6 +147,28 @@ impl AcpDriver {
         self
     }
 
+    /// The same, opening each session with `meta` as its `_meta`.
+    #[must_use]
+    pub fn with_session_meta(mut self, meta: serde_json::Value) -> Self {
+        self.launch.session_meta = Some(meta);
+        self
+    }
+
+    /// The same, writing `contents` to `path` (a file in a folder of Corral's) before each run,
+    /// so the agent starts with Corral's settings whatever was left there. A run whose file
+    /// can't be written doesn't start.
+    #[must_use]
+    pub fn with_config_file(
+        mut self,
+        path: impl Into<PathBuf>,
+        contents: impl Into<String>,
+    ) -> Self {
+        self.launch
+            .config_files
+            .push((path.into(), contents.into()));
+        self
+    }
+
     /// The same, saying `hint` when the agent says it isn't signed in.
     #[must_use]
     pub fn with_sign_in_hint(mut self, hint: impl Into<String>) -> Self {
@@ -205,7 +234,7 @@ async fn drive(
         }
     };
     let opened = tokio::select! {
-        opened = AcpSession::open_with(stdout, stdin, command.cwd.clone(), host) => opened,
+        opened = AcpSession::open_with_meta(stdout, stdin, command.cwd.clone(), host, launch.session_meta.clone()) => opened,
         () = cancel.cancelled() => {
             process.stop(grace).await;
             return;
@@ -213,10 +242,12 @@ async fn drive(
     };
     let (mut session, mut updates) = match opened {
         Ok(opened) => opened,
+        // ACP's "authentication required" (Claude Code's adapter also sends it for a Claude plan
+        // it won't bill).
         Err(AcpError::Agent {
             code: -32000,
             message,
-        }) if message.to_lowercase().contains("auth") => {
+        }) => {
             let hint = launch
                 .sign_in
                 .as_deref()
@@ -364,6 +395,18 @@ fn prepare(launch: &Launch) -> Result<(AgentCommand, Vec<(String, String)>), Str
             ));
         }
         command.program = resolved;
+    }
+    for (path, contents) in &launch.config_files {
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(path, contents));
+        if let Err(e) = written {
+            return Err(format!(
+                "Corral couldn't write the agent's settings to {}, so it didn't start it: {e}",
+                path.display()
+            ));
+        }
     }
     let mut env = scrubbed_env(&command, std::env::vars());
     if let Some(key) = &launch.key {
