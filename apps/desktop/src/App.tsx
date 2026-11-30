@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 import { ChatGptPlan } from "./ChatGptPlan";
 import { chatgptApi as defaultPlanApi, type ChatGptApi } from "./chatgptApi";
+import { ClaudeCode } from "./ClaudeCode";
+import { claudeCodeApi as defaultClaudeCodeApi, type ClaudeCodeApi } from "./claudeCodeApi";
 import { CorralSettings } from "./CorralSettings";
 import { corralSettingsApi as defaultCorralApi, type CorralSettingsApi } from "./corralSettingsApi";
 import { KeyIntake } from "./KeyIntake";
@@ -26,6 +28,7 @@ export function App({
   policyApi = defaultPolicyApi,
   agentApi = defaultAgentApi,
   planApi = defaultPlanApi,
+  claudeCodeApi = defaultClaudeCodeApi,
 }: {
   keyApi?: KeyApi;
   toolsApi?: ProviderToolsApi;
@@ -34,6 +37,7 @@ export function App({
   policyApi?: PolicyApi;
   agentApi?: AgentEditorApi;
   planApi?: ChatGptApi;
+  claudeCodeApi?: ClaudeCodeApi;
 }) {
   const [planChanges, setPlanChanges] = useState(0);
   return (
@@ -46,6 +50,7 @@ export function App({
       </header>
       <KeyIntake api={keyApi} />
       <ChatGptPlan api={planApi} onChange={() => setPlanChanges((n) => n + 1)} />
+      <ClaudeCode api={claudeCodeApi} />
       {/* After a sign-in or sign-out the agents load again, so GPT's models are the plan's. */}
       <AgentEditor key={planChanges} api={agentApi} toolsApi={toolsApi} />
       <PolicyEditor api={policyApi} />
