@@ -21,10 +21,12 @@
 //! - **The filesystem sandbox** ([`fs`]): `fs.read`, `fs.write` and `fs.delete` reach only the
 //!   agent's own folders, opened beneath a directory handle (M2 item 6).
 //!
-//! The MCP client comes later (M5 item 6).
+//! - **The MCP client** ([`mcp`]): Corral starts and talks to MCP servers itself, so every MCP
+//!   call goes through the gate as `mcp.call` (M5 item 6).
 
 mod checkpoint;
 pub mod fs;
+pub mod mcp;
 mod runner;
 
 pub use checkpoint::{Answer, CheckpointDesk, DeskError, MAX_EDIT_BYTES, MAX_NOTE_CHARS};

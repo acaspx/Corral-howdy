@@ -82,7 +82,9 @@ async fn connect(answer: Answer) -> (McpClient, Fake) {
                     json!({"jsonrpc": "2.0", "id": id, "result": result})
                 };
                 let mut out = out.lock().await;
-                out.write_all(format!("{reply}\n").as_bytes()).await.expect("write");
+                out.write_all(format!("{reply}\n").as_bytes())
+                    .await
+                    .expect("write");
                 out.flush().await.expect("flush");
             }
         }
@@ -137,10 +139,14 @@ async fn tp_mcp_10_the_server_s_name_and_version_come_back_cleaned() {
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "notes\u{202E}-mcp\n", "version": "1.0"}
         }});
-        sw.write_all(format!("{reply}\n").as_bytes()).await.expect("write");
+        sw.write_all(format!("{reply}\n").as_bytes())
+            .await
+            .expect("write");
         while lines.next_line().await.is_ok_and(|l| l.is_some()) {}
     });
-    let (_, info) = McpClient::connect("notes", r, w).await.expect("an older version Corral speaks");
+    let (_, info) = McpClient::connect("notes", r, w)
+        .await
+        .expect("an older version Corral speaks");
     assert_eq!(info.name, "notes-mcp");
     assert_eq!(info.protocol, "2025-03-26");
 }
@@ -157,7 +163,9 @@ async fn tp_mcp_11_a_server_on_a_protocol_corral_doesn_t_speak_is_refused() {
         let reply = json!({"jsonrpc": "2.0", "id": id, "result": {
             "protocolVersion": "1999-01-01", "capabilities": {}, "serverInfo": {"name": "x", "version": "1"}
         }});
-        sw.write_all(format!("{reply}\n").as_bytes()).await.expect("write");
+        sw.write_all(format!("{reply}\n").as_bytes())
+            .await
+            .expect("write");
         while lines.next_line().await.is_ok_and(|l| l.is_some()) {}
     });
     assert!(matches!(
@@ -183,7 +191,11 @@ async fn tp_mcp_12_tools_are_named_server_slash_tool_and_bad_names_are_left_out(
     assert_eq!(ids, ["notes/search", "notes/create_note"]);
     assert_eq!(list.tools[0].name, "search");
     assert_eq!(list.tools[0].description, "Search notes.");
-    assert_eq!(list.tools[0].read_only_hint, Some(true), "kept as a hint for the settings");
+    assert_eq!(
+        list.tools[0].read_only_hint,
+        Some(true),
+        "kept as a hint for the settings"
+    );
     assert_eq!(list.tools[1].read_only_hint, None);
     assert_eq!(list.skipped.len(), 2, "{:?}", list.skipped);
 }
@@ -218,8 +230,15 @@ async fn tp_mcp_12_pages_are_followed_and_the_list_is_capped() {
     }))
     .await;
     let list = client.tools().await.expect("tools");
-    assert_eq!(list.tools.len(), MAX_TOOLS, "never more than the cap, even from an endless list");
-    assert_eq!(list.tools[100].id, "notes/t100", "the second page followed the first");
+    assert_eq!(
+        list.tools.len(),
+        MAX_TOOLS,
+        "never more than the cap, even from an endless list"
+    );
+    assert_eq!(
+        list.tools[100].id, "notes/t100",
+        "the second page followed the first"
+    );
     assert!(!list.skipped.is_empty(), "the cap is said");
 }
 
@@ -243,7 +262,10 @@ async fn tp_mcp_13_a_call_sends_the_tool_s_name_and_arguments_and_reads_its_text
         .await
         .expect("call");
     assert!(!out.is_error);
-    assert_eq!(out.text, "Two notes match.\n[an image Corral doesn't pass on]\nGroceries, Trip");
+    assert_eq!(
+        out.text,
+        "Two notes match.\n[an image Corral doesn't pass on]\nGroceries, Trip"
+    );
     let call = fake
         .seen()
         .into_iter()
@@ -254,15 +276,22 @@ async fn tp_mcp_13_a_call_sends_the_tool_s_name_and_arguments_and_reads_its_text
 
 #[tokio::test]
 async fn tp_mcp_13_a_tool_s_error_is_its_output_and_a_server_error_is_an_error() {
-    let (client, _) = connect(Box::new(|method, params| match (method, params["name"].as_str()) {
-        ("tools/call", Some("flaky")) => {
-            Some(json!({"isError": true, "content": [{"type": "text", "text": "Note not found."}]}))
+    let (client, _) = connect(Box::new(|method, params| {
+        match (method, params["name"].as_str()) {
+            ("tools/call", Some("flaky")) => Some(
+                json!({"isError": true, "content": [{"type": "text", "text": "Note not found."}]}),
+            ),
+            ("tools/call", _) => {
+                Some(json!({"__error": {"code": -32602, "message": "Unknown tool"}}))
+            }
+            _ => None,
         }
-        ("tools/call", _) => Some(json!({"__error": {"code": -32602, "message": "Unknown tool"}})),
-        _ => None,
     }))
     .await;
-    let out = client.call("flaky", Map::new()).await.expect("a tool error is output");
+    let out = client
+        .call("flaky", Map::new())
+        .await
+        .expect("a tool error is output");
     assert!(out.is_error);
     assert_eq!(out.text, "Note not found.");
     assert!(matches!(
@@ -273,12 +302,14 @@ async fn tp_mcp_13_a_tool_s_error_is_its_output_and_a_server_error_is_an_error()
 
 #[tokio::test]
 async fn tp_mcp_13_output_is_capped_and_structured_content_is_read_when_there_is_no_text() {
-    let (client, _) = connect(Box::new(|method, params| match (method, params["name"].as_str()) {
-        ("tools/call", Some("big")) => {
-            Some(json!({"content": [{"type": "text", "text": "b".repeat(MAX_OUTPUT + 10)}]}))
+    let (client, _) = connect(Box::new(|method, params| {
+        match (method, params["name"].as_str()) {
+            ("tools/call", Some("big")) => {
+                Some(json!({"content": [{"type": "text", "text": "b".repeat(MAX_OUTPUT + 10)}]}))
+            }
+            ("tools/call", _) => Some(json!({"content": [], "structuredContent": {"count": 2}})),
+            _ => None,
         }
-        ("tools/call", _) => Some(json!({"content": [], "structuredContent": {"count": 2}})),
-        _ => None,
     }))
     .await;
     let big = client.call("big", Map::new()).await.expect("call");
@@ -302,11 +333,17 @@ async fn tp_mcp_13_a_tool_name_corral_wouldn_t_offer_is_never_sent() {
 
 #[tokio::test]
 async fn tp_mcp_14_a_server_s_requests_get_nothing_but_ping_and_the_session_goes_on() {
-    let (client, fake) = connect(tools(json!({"tools": [{"name": "search", "inputSchema": {"type": "object"}}]}))).await;
+    let (client, fake) = connect(tools(
+        json!({"tools": [{"name": "search", "inputSchema": {"type": "object"}}]}),
+    ))
+    .await;
     fake.send(b"{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"method\":\"sampling/createMessage\",\"params\":{}}\n").await;
-    fake.send(b"{\"jsonrpc\":\"2.0\",\"id\":\"s2\",\"method\":\"roots/list\"}\n").await;
-    fake.send(b"{\"jsonrpc\":\"2.0\",\"id\":\"s3\",\"method\":\"ping\"}\n").await;
-    fake.send(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n").await;
+    fake.send(b"{\"jsonrpc\":\"2.0\",\"id\":\"s2\",\"method\":\"roots/list\"}\n")
+        .await;
+    fake.send(b"{\"jsonrpc\":\"2.0\",\"id\":\"s3\",\"method\":\"ping\"}\n")
+        .await;
+    fake.send(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n")
+        .await;
     assert_eq!(client.tools().await.expect("still talking").tools.len(), 1);
     tokio::time::sleep(Duration::from_millis(20)).await;
     let answers: Vec<Value> = fake
@@ -314,7 +351,13 @@ async fn tp_mcp_14_a_server_s_requests_get_nothing_but_ping_and_the_session_goes
         .into_iter()
         .filter(|m| m.get("method").is_none())
         .collect();
-    let by_id = |id: &str| answers.iter().find(|m| m["id"] == id).cloned().expect("answered");
+    let by_id = |id: &str| {
+        answers
+            .iter()
+            .find(|m| m["id"] == id)
+            .cloned()
+            .expect("answered")
+    };
     assert_eq!(by_id("s1")["error"]["code"], -32601);
     assert_eq!(by_id("s2")["error"]["code"], -32601);
     assert_eq!(by_id("s3")["result"], json!({}));
@@ -327,7 +370,10 @@ async fn tp_mcp_15_a_line_that_isn_t_json_rpc_ends_the_session() {
     let (client, fake) = connect(Box::new(|_, _| None)).await;
     fake.send(b"hello, I am not JSON\n").await;
     tokio::time::sleep(Duration::from_millis(20)).await;
-    assert!(matches!(client.tools().await, Err(McpError::Protocol(_) | McpError::Closed)));
+    assert!(matches!(
+        client.tools().await,
+        Err(McpError::Protocol(_) | McpError::Closed)
+    ));
 }
 
 #[tokio::test]

@@ -75,5 +75,8 @@ async fn tp_man_04_a_program_must_be_named_by_absolute_path() {
 fn tp_man_05_a_server_s_secrets_are_never_printed() {
     let printed = format!("{:?}", command("ab".into()));
     assert!(printed.contains("NOTES_TOKEN"), "the name shows: {printed}");
-    assert!(!printed.contains("made-up-notes-token"), "the value never does: {printed}");
+    assert!(
+        !printed.contains("made-up-notes-token"),
+        "the value never does: {printed}"
+    );
 }
