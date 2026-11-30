@@ -1,5 +1,6 @@
 //! Generates Tauri's context (config, capabilities, icons) at compile time. With the `native`
-//! feature (ADR-001) it also builds the CorralNative Swift package and links it.
+//! feature (ADR-001) it also builds the CorralNative Swift package and links it, and compiles the
+//! corral's shader beside the binary (TP-GLASS-06).
 
 /// The app's own commands. Declaring them makes each one a permission (`allow-<command>`) that a
 /// window must be granted in `capabilities/`; anything not granted is refused (T10, TP-IPC-05).
@@ -34,6 +35,8 @@ const COMMANDS: &[&str] = &[
 fn main() {
     #[cfg(feature = "native")]
     link_corral_native();
+    #[cfg(feature = "native")]
+    compile_corral_shader();
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
@@ -55,4 +58,66 @@ fn link_corral_native() {
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     println!("cargo:rerun-if-changed=../../../native/CorralNative/Sources");
     println!("cargo:rerun-if-changed=../../../native/CorralNative/Package.swift");
+}
+
+/// Compiles `CorralGlass.metal` into `CorralGlass.metallib` beside the binary, where
+/// `CorralShaders` looks first: `swift build` (what swift-rs runs) doesn't compile Metal
+/// (ADR-001, pitfall 2). Without the Metal toolchain the build goes on with a warning saying how
+/// to install it, and the corral draws plain glass: a missing shader is cosmetic.
+#[cfg(feature = "native")]
+fn compile_corral_shader() {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    let source = "../../../native/CorralNative/Sources/CorralNative/Corral/CorralGlass.metal";
+    println!("cargo:rerun-if-changed={source}");
+    let Some(out) = std::env::var_os("OUT_DIR").map(PathBuf::from) else {
+        println!("cargo:warning=no OUT_DIR, so the corral's shader wasn't compiled (plain glass)");
+        return;
+    };
+    let air = out.join("CorralGlass.air");
+    let metallib = out.join("CorralGlass.metallib");
+    let ran = |args: &[&std::ffi::OsStr]| {
+        Command::new("xcrun")
+            .args(args)
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    let compiled = ran(&[
+        "-sdk".as_ref(),
+        "macosx".as_ref(),
+        "metal".as_ref(),
+        "-c".as_ref(),
+        source.as_ref(),
+        "-o".as_ref(),
+        air.as_os_str(),
+    ]) && ran(&[
+        "-sdk".as_ref(),
+        "macosx".as_ref(),
+        "metallib".as_ref(),
+        air.as_os_str(),
+        "-o".as_ref(),
+        metallib.as_os_str(),
+    ]);
+    if !compiled {
+        println!(
+            "cargo:warning=the corral's shader didn't compile, so it draws plain glass. Install the Metal toolchain with: xcodebuild -downloadComponent MetalToolchain"
+        );
+        return;
+    }
+    // OUT_DIR is target/<profile>/build/<crate>-<hash>/out; the binary is in target/<profile>.
+    let Some(profile) = out.ancestors().nth(3) else {
+        println!(
+            "cargo:warning=couldn't find the binary's folder, so the corral draws plain glass"
+        );
+        return;
+    };
+    if let Err(e) = std::fs::copy(&metallib, profile.join("CorralGlass.metallib")) {
+        println!(
+            "cargo:warning=couldn't put the corral's shader beside the binary ({e}), so it draws plain glass"
+        );
+    }
 }

@@ -330,6 +330,7 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-GLASS-03** Logo plate, fallback monogram and status ring contrast ≥ 4.5:1 (3:1 for rings) over light, dark and busy test wallpapers
 - **TP-GLASS-04** The app never requests Screen Recording; the backdrop comes only from system glass (or the wallpaper file as fallback)
 - **TP-GLASS-05** Idle corral schedules zero frames (TimelineView paused)
+- **TP-GLASS-06** A build with `--features native` has `CorralGlass.metallib` beside its binary (a fresh clone's `tauri dev` included), compiled by the build script with `xcrun metal`; without the Metal toolchain the build warns how to install it and the corral draws plain glass (`apps/desktop/src-tauri/tests/corral_shader.rs`, CI's native job). The packaged .app's copy in `Contents/Resources` comes with packaging (M8)
 - **TP-PLACE-01** Bottom center of `visibleFrame` with the Dock at bottom, left, right and hidden
 - **TP-PLACE-02** Follows the menu-bar display; honors pinning on multi-display
 - **TP-PLACE-03** Clicking a drop does not take focus from the frontmost app
