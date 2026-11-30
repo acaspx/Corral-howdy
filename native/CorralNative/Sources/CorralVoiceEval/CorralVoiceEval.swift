@@ -9,6 +9,7 @@
 
 import CorralNative
 import Foundation
+import Speech
 
 @main
 struct CorralVoiceEval {
@@ -30,7 +31,31 @@ struct CorralVoiceEval {
         }
     }
 
+    /// The speech model's state, step by step, for the log: a runner without the model shows
+    /// where getting it stopped.
+    static func prepareModel() async throws {
+        guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else {
+            throw Failure("the speech engine has no English on this Mac")
+        }
+        let transcriber = SpeechTranscriber(
+            locale: language, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+        print("Speech: \(language.identifier), bundle \(Bundle.main.bundleIdentifier ?? "none")")
+        let before = await AssetInventory.status(forModules: [transcriber])
+        print("Speech: model \(before)")
+        let reserved = await AssetInventory.reservedLocales.map(\.identifier)
+        print("Speech: reserved \(reserved) of \(AssetInventory.maximumReservedLocales)")
+        let reserving = try await AssetInventory.reserve(locale: language)
+        print("Speech: reserving \(language.identifier): \(reserving)")
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            print("Speech: downloading the model")
+            try await install.downloadAndInstall()
+        }
+        let after = await AssetInventory.status(forModules: [transcriber])
+        print("Speech: model \(after)")
+    }
+
     static func run(phraseFile: String) async throws -> Bool {
+        try await prepareModel()
         let phrases = CorralWordErrors.phrases(try String(contentsOfFile: phraseFile, encoding: .utf8))
         guard !phrases.isEmpty else { throw Failure("no phrases in \(phraseFile)") }
         let folder = FileManager.default.temporaryDirectory

@@ -51,6 +51,14 @@ jobs:
       - name: Build the eval
         run: xcodebuild build -scheme CorralVoiceEval -destination 'platform=macOS' -derivedDataPath build
         working-directory: native/CorralNative
+      # Apple's speech engine keeps its models per app, so the tool runs from inside an app
+      # bundle with its Info.plist, as the app does.
+      - name: Wrap the eval in an app bundle
+        run: |
+          mkdir -p build/CorralVoiceEval.app/Contents/MacOS
+          cp build/Build/Products/Debug/CorralVoiceEval build/CorralVoiceEval.app/Contents/MacOS/
+          cp Support/CorralVoiceEval-Info.plist build/CorralVoiceEval.app/Contents/Info.plist
+        working-directory: native/CorralNative
       - name: Score the command phrases
-        run: build/Build/Products/Debug/CorralVoiceEval Fixtures/voice/command-phrases.txt
+        run: build/CorralVoiceEval.app/Contents/MacOS/CorralVoiceEval Fixtures/voice/command-phrases.txt
         working-directory: native/CorralNative

@@ -8,5 +8,9 @@
 	<string>com.studioacas.corral.voice-eval</string>
 	<key>CFBundleName</key>
 	<string>CorralVoiceEval</string>
+	<key>CFBundleExecutable</key>
+	<string>CorralVoiceEval</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
 </dict>
 </plist>
