@@ -1,0 +1,41 @@
+# ADR-018: Voice runs on Apple's on-device speech engine
+
+Status: **Proposed** 2026-11-29 (owner's choice); accepted when the owner merges it. Replaces
+the build plan's "reuse Handy's approach" for M6.
+
+## Context
+Push-to-talk needs on-device speech to text: audio must never leave the Mac (product brief,
+system design §10). The plan was Handy's approach: Whisper-family or Parakeet models run from
+Rust, with voice activity detection and a download manager for a few hundred megabytes of
+models. Since then Corral has settled on macOS 26 only (ADR-011), and macOS 26 ships its own
+on-device engine, `SpeechAnalyzer` with the `SpeechTranscriber` module, which in published
+tests matches or beats Whisper Small in English and runs much faster.
+
+## Decision
+- **Engine.** Push-to-talk uses `SpeechAnalyzer` and `SpeechTranscriber` in the Swift layer
+  (CorralNative). The system manages the model; Corral ships and downloads none, and runs no
+  speech model in Rust. Audio stays in memory on the Mac and is never written or sent.
+- **Only text crosses.** The Swift layer captures the microphone while the key is held and
+  hands the core the final transcript, as untrusted text (deduped, bounded). It shows the
+  microphone indicator whenever audio is captured (TP-VOICE-03).
+- **The core decides.** `corral_core::voice::hear` turns the transcript into a command (stop,
+  pause, a task, approve, deny) or dictation for the prompt bar, unsent (TP-VOICE-01, 02). A
+  name the corral doesn't know makes it dictation, so a misheard name never acts. A spoken
+  approve reaches the policy as the voice gesture, which can't approve a high or critical action
+  (TP-POL-09, TP-VOICE-04, ADR-008, T5).
+- **No `corral-voice` crate.** The grammar is a core module; the engine lives in Swift.
+
+## Consequences
+- Nothing to download or update for speech; the language a user can speak is the system's.
+- Speech recognition is Apple's: Corral can't tune the model, and only the command phrase set's
+  word error rate (≤ 5%, M6's exit) shows how well it hears Corral's commands.
+- The microphone permission prompt is the system's (TP-VOICE-05, M6 item 4).
+
+## Rejected
+- **Whisper or Parakeet from Rust (Handy's way).** More control over the model, but a download
+  manager, model files and a Rust speech pipeline for no gain on macOS 26.
+- **Cloud speech to text.** Audio would leave the Mac.
+
+## Sources
+- MacRumors on MacStories' speed test (2025-06-18): https://macrumors.com/2025/06/18/apple-transcription-api-faster-than-whisper
+- Inscribe's benchmark against Whisper, as reported by Gigazine (2026-07-14): https://www.gigazine.net/gsc_news/en/20260714-apple-speech-analyzer-benchmark/

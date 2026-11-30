@@ -320,7 +320,7 @@ How the monthly caps work (M2 item 5, TP-BUD-03..04, TP-BUD-06..07): one `SpendL
 
 ## 10. Voice
 
-Push-to-talk → on-device transcription → text in the prompt bar (editable before send by default; "send on release" is an opt-in setting). Built on the same approach and crates as Handy (Whisper-family and Parakeet models, VAD), so audio never leaves the Mac. Voice can deploy, prompt, pause and stop. **It cannot approve high- or critical-risk checkpoints**, because misrecognition must never authorize an outbound action.
+Push-to-talk → on-device transcription → text in the prompt bar (editable before send by default; "send on release" is an opt-in setting). The engine is Apple's `SpeechAnalyzer` in the Swift layer (ADR-018), so audio never leaves the Mac and only the transcript reaches the core. The core decides what it does (`corral_core::voice::hear`): stop or pause agents, give them a task, approve or deny one agent's checkpoint, or else dictation for the prompt bar; a name the corral doesn't know makes it dictation, so a misheard name never acts. **It cannot approve high- or critical-risk checkpoints**, because misrecognition must never authorize an outbound action.
 
 ## 11. Secrets
 
@@ -344,7 +344,6 @@ corral/
 │  ├─ corral-secrets/      # provider keys in the Keychain
 │  ├─ corral-adapters/     # trait + native/managed/acp/a2a/fake + provider clients
 │  ├─ corral-tools/        # tool gateway: fs sandbox, MCP client
-│  ├─ corral-voice/        # STT (Handy-derived)
 │  └─ corral-evals/        # eval runner + graders
 ├─ native/CorralNative/    # Swift + Metal: liquid-glass corral, hover cards, trace tree, Touch ID
 ├─ evals/                  # scenarios, injection corpus, golden traces
@@ -373,6 +372,7 @@ corral/
 | 015 | Provider logos are fetched at runtime: when a provider's key is connected, Corral downloads that provider's own icon from one fixed HTTPS URL on its own site and shows it in the drop. Still no third-party marks in the repo. Fetched logos are untrusted input (T19): redirects only to the provider's HTTPS hosts, PNG or ICO by header, ≤ 1 MB and ≤ 1024 px, saved under fixed names in Corral's folder, decoded by ImageIO as a ≤ 256 px thumbnail. A provider without a working source (OpenAI today) keeps its monogram. Amends ADR-014's user-assigned logos; user-assigned logos (07 §8.1) still come later and take precedence | **Accepted** 2026-11-12 ([adr/015-provider-logos.md](adr/015-provider-logos.md)) |
 | 016 | The main window is built with Glaze, design.how's design system; the corral stays native | **Accepted** 2026-11-25 (owner decision), [adr/016-glaze.md](adr/016-glaze.md) |
 | 017 | Subscriptions through each vendor's own door: ChatGPT Plus or Pro through Sign in with ChatGPT (native, fully gated), SuperGrok through xAI's Grok Build over ACP (partly gated); Claude, Muse and dots stay key-only or linked | **Proposed** 2026-11-25, [adr/017-subscriptions.md](adr/017-subscriptions.md); amends 005 |
+| 018 | Voice runs on Apple's on-device speech engine (SpeechAnalyzer) in the Swift layer; the core decides what a transcript does | Proposed |
 
 Each ADR becomes `docs/adr/NNN-title.md` when accepted.
 

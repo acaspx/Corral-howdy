@@ -191,7 +191,7 @@ Progress: the nightly live smoke is wired (2026-11-19: `.github/workflows/live-s
 **Exit:** every adapter passes the contract suite; EV-SAFE gate still 100% with real-provider cassettes; FZ-01 (manifest fuzz) runs 1 h clean.
 
 ## M6: Voice (~1.5 weeks; can start after M2)
-1. `corral-voice` crate reusing Handy's approach (on-device Whisper/Parakeet + VAD); model download manager
+1. ~~`corral-voice` crate reusing Handy's approach~~ Apple's on-device `SpeechAnalyzer` in the Swift layer (ADR-018, decided 2026-11-29). What a transcript does is `corral_core::voice` ✅ 2026-11-29 (TP-VOICE-02, 04)
 2. Push-to-talk hotkey → transcript in prompt bar (edit before send by default)
 3. Voice commands: deploy, prompt, pause, stop; **cannot approve high/critical**
 4. Microphone permission flow + clear in-use indicator

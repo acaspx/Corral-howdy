@@ -111,7 +111,7 @@ fn starts(typed: &str, key: &str) -> bool {
 
 /// The agent named at the start of `text` (just after an `@`) and the bytes its name takes. The
 /// longest name wins; of equal ones, the first agent.
-fn named<'a>(text: &str, agents: &'a [Addressee]) -> Option<(&'a Addressee, usize)> {
+pub(crate) fn named<'a>(text: &str, agents: &'a [Addressee]) -> Option<(&'a Addressee, usize)> {
     let mut best: Option<(&Addressee, usize)> = None;
     for agent in agents {
         let Some(len) = keys(agent).iter().filter_map(|k| takes(text, k)).max() else {
