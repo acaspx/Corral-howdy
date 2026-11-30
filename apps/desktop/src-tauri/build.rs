@@ -26,6 +26,9 @@ const COMMANDS: &[&str] = &[
     "chatgpt_sign_out",
     "chatgpt_welcomed",
     "open_manage_usage",
+    "claude_code_status",
+    "add_claude_code",
+    "remove_claude_code",
 ];
 
 fn main() {

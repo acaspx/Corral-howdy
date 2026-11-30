@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-claude-code"
+description = "Enables the add_claude_code command without any pre-configured scope."
+commands.allow = ["add_claude_code"]
+
+[[permission]]
+identifier = "deny-add-claude-code"
+description = "Denies the add_claude_code command without any pre-configured scope."
+commands.deny = ["add_claude_code"]
