@@ -27,12 +27,12 @@ fn same(policy: &Policy) -> ProfileEdit {
 
 #[test]
 fn tp_ped_01_every_class_is_listed_once_in_display_order() {
-    assert_eq!(CLASSES.len(), 13);
+    assert_eq!(CLASSES.len(), 14);
     for (i, class) in CLASSES.iter().enumerate() {
         assert!(!CLASSES[..i].contains(class), "{class:?} twice");
     }
     assert_eq!(CLASSES[0], ActionClass::ReadLocal);
-    assert_eq!(CLASSES[12], ActionClass::Unknown, "unknown last");
+    assert_eq!(CLASSES[13], ActionClass::Unknown, "unknown last");
 }
 
 #[test]
@@ -54,6 +54,7 @@ fn tp_ped_01_a_default_agent_shows_the_defaults() {
             | ActionClass::NetWrite
             | ActionClass::CommsSend
             | ActionClass::MoneySpend
+            | ActionClass::McpCall
             | ActionClass::ProviderTools
             | ActionClass::BudgetThreshold => RuleSource::Default,
         };

@@ -256,6 +256,13 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-ACP-14** Cancel sends `session/cancel` and the turn ends `cancelled`; an agent that hangs up mid-turn, sends a line that isn't JSON-RPC, or sends a line over 4 MiB ends the session with an error; an error reply to the prompt is the agent's error
 
 ### Manifests
+- **TP-MCP-01** A call to an MCP tool is `mcp.call`: it asks at high risk by default (so voice can't approve it), and the editor lists the class (`crates/corral-policy/tests/mcp.rs`)
+- **TP-MCP-02** A tool's own rule (`mcp_tools`, by `<server>/<tool>`) decides that tool only, beats the class rule, and stays under the `mcp.call` ceiling; a call without a tool name never uses one
+- **TP-MCP-03** Tool and server names are plain ASCII and read strictly: bad names, unknown keys, duplicate rules and a server trusted twice are refused; a profile writes back the same
+- **TP-MCP-04** Setting and clearing a tool's rule: a bad name or a rule above the ceiling is refused
+- **TP-MCP-05** "Allow for the rest of this run" covers that one tool, not the server's others or another server's tool of the same name
+- **TP-MCP-06** What an MCP server returns taints the run unless the profile trusts the server; on a tainted run a granted MCP call asks again (T28)
+- **TP-MCP-07** The server's own hints decide nothing: only the class and the tool's name reach the policy
 - **TP-MAN-01** Unknown keys rejected
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)

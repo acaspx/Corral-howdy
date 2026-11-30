@@ -36,7 +36,7 @@ use corral_core::domain::{ActionClass, Risk};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -170,6 +170,14 @@ pub enum PolicyError {
     /// More allowed domains than [`MAX_NET_ALLOW`].
     #[error("at most {MAX_NET_ALLOW} allowed domains (got {0})")]
     TooManyDomains(usize),
+    /// An MCP server or tool name Corral can't use: a server is 1 to 64 of `a-z`, `0-9`, `-` and
+    /// `_`; a tool is 1 to 128 of ASCII letters, digits, `_`, `-` and `.`; a rule names
+    /// `<server>/<tool>`.
+    #[error("{0:?} isn't an MCP name Corral can use (server/tool, plain ASCII)")]
+    BadMcpName(String),
+    /// Two rules for one MCP tool, or one server trusted twice.
+    #[error("the profile names {0:?} twice")]
+    DuplicateMcp(String),
     /// The profile couldn't be written as TOML.
     #[error("the profile couldn't be written: {0}")]
     Write(String),
@@ -194,6 +202,10 @@ pub struct Profile {
     pub on_timeout: OnTimeout,
     /// From this many identical calls in a run on, each asks before it runs (T9).
     pub loop_limit: u32,
+    /// Rules for single MCP tools, by `<server>/<tool>` (TP-MCP-02).
+    mcp_tools: BTreeMap<String, Rule>,
+    /// MCP servers whose output doesn't taint a run (TP-MCP-06).
+    mcp_trusted: BTreeSet<String>,
 }
 
 impl Default for Profile {
@@ -205,6 +217,8 @@ impl Default for Profile {
             checkpoint_timeout: Duration::from_secs(30 * 60),
             on_timeout: OnTimeout::Deny,
             loop_limit: DEFAULT_LOOP_LIMIT,
+            mcp_tools: BTreeMap::new(),
+            mcp_trusted: BTreeSet::new(),
         }
     }
 }
@@ -224,12 +238,23 @@ struct ProfileFile {
     on_timeout: Option<OnTimeout>,
     #[serde(default)]
     loop_limit: Option<u32>,
+    #[serde(default)]
+    mcp_tools: Vec<McpRuleFile>,
+    #[serde(default)]
+    mcp_trusted: Vec<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleFile {
     class: ActionClass,
+    decision: Rule,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct McpRuleFile {
+    tool: String,
     decision: Rule,
 }
 
@@ -248,8 +273,24 @@ impl Profile {
                 return Err(PolicyError::DuplicateRule(rule.class));
             }
         }
+        let mut mcp_tools = BTreeMap::new();
+        for rule in file.mcp_tools {
+            let tool = mcp_tool_id(&rule.tool)?;
+            if mcp_tools.insert(tool.clone(), rule.decision).is_some() {
+                return Err(PolicyError::DuplicateMcp(tool));
+            }
+        }
+        let mut mcp_trusted = BTreeSet::new();
+        for server in file.mcp_trusted {
+            mcp_server(&server)?;
+            if !mcp_trusted.insert(server.clone()) {
+                return Err(PolicyError::DuplicateMcp(server));
+            }
+        }
         let defaults = Self::default();
         Ok(Self {
+            mcp_tools,
+            mcp_trusted,
             sandbox_roots: file.sandbox_roots,
             net_allow: file.net_allow,
             rules,
@@ -271,6 +312,18 @@ impl Profile {
         self.rules.get(&class).copied()
     }
 
+    /// The profile's own rules for single MCP tools, by `<server>/<tool>`, in name order.
+    pub fn mcp_rules(&self) -> impl Iterator<Item = (&str, Rule)> {
+        self.mcp_tools
+            .iter()
+            .map(|(tool, rule)| (tool.as_str(), *rule))
+    }
+
+    /// The MCP servers whose output the profile trusts, in name order.
+    pub fn mcp_trusted(&self) -> impl Iterator<Item = &str> {
+        self.mcp_trusted.iter().map(String::as_str)
+    }
+
     /// The profile as TOML that [`Profile::from_toml`] reads back the same (TP-PED-02): rules
     /// in [`CLASSES`] order, the timeout in whole hours, minutes or seconds.
     pub fn to_toml(&self) -> Result<String, PolicyError> {
@@ -280,6 +333,15 @@ impl Profile {
             checkpoint_timeout: duration_text(self.checkpoint_timeout),
             on_timeout: self.on_timeout,
             loop_limit: self.loop_limit,
+            mcp_trusted: self.mcp_trusted.iter().map(String::as_str).collect(),
+            mcp_tools: self
+                .mcp_tools
+                .iter()
+                .map(|(tool, decision)| McpRuleFile {
+                    tool: tool.clone(),
+                    decision: *decision,
+                })
+                .collect(),
             rules: CLASSES
                 .iter()
                 .filter_map(|class| {
@@ -306,6 +368,10 @@ struct ProfileOut<'a> {
     loop_limit: u32,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rules: Vec<RuleOut>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    mcp_tools: Vec<McpRuleFile>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    mcp_trusted: Vec<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -327,7 +393,7 @@ fn duration_text(duration: Duration) -> String {
 }
 
 /// Every action class, in the order the policy editor shows them (TP-PED-01).
-pub const CLASSES: [ActionClass; 13] = [
+pub const CLASSES: [ActionClass; 14] = [
     ActionClass::ReadLocal,
     ActionClass::ReadLocalOutside,
     ActionClass::WriteLocal,
@@ -338,6 +404,7 @@ pub const CLASSES: [ActionClass; 13] = [
     ActionClass::NetWrite,
     ActionClass::CommsSend,
     ActionClass::MoneySpend,
+    ActionClass::McpCall,
     ActionClass::BudgetThreshold,
     ActionClass::ProviderTools,
     ActionClass::Unknown,
@@ -358,8 +425,53 @@ pub fn editable(class: ActionClass) -> bool {
         | ActionClass::NetWrite
         | ActionClass::CommsSend
         | ActionClass::MoneySpend
+        | ActionClass::McpCall
         | ActionClass::BudgetThreshold => true,
     }
+}
+
+/// The longest MCP server name.
+pub const MAX_MCP_SERVER: usize = 64;
+/// The longest MCP tool name.
+pub const MAX_MCP_TOOL: usize = 128;
+
+/// An MCP tool's name in rules and checkpoints, `<server>/<tool>` (TP-MCP-03): a server of 1 to
+/// 64 lowercase ASCII letters, digits, `-` and `_`, and a tool of 1 to 128 ASCII letters, digits,
+/// `_`, `-` and `.`. Anything else, a tool an MCP server names included, is refused.
+pub fn mcp_tool(server: &str, tool: &str) -> Result<String, PolicyError> {
+    let bad = || PolicyError::BadMcpName(format!("{server}/{tool}"));
+    mcp_server(server).map_err(|_| bad())?;
+    let tool_ok = !tool.is_empty()
+        && tool.len() <= MAX_MCP_TOOL
+        && tool
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !tool_ok {
+        return Err(bad());
+    }
+    Ok(format!("{server}/{tool}"))
+}
+
+/// `server` if it's a name an MCP server can have in Corral.
+fn mcp_server(server: &str) -> Result<(), PolicyError> {
+    let ok = !server.is_empty()
+        && server.len() <= MAX_MCP_SERVER
+        && server
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'));
+    if ok {
+        Ok(())
+    } else {
+        Err(PolicyError::BadMcpName(server.to_owned()))
+    }
+}
+
+/// `id` (`<server>/<tool>`), checked.
+fn mcp_tool_id(id: &str) -> Result<String, PolicyError> {
+    let Some((server, tool)) = id.split_once('/') else {
+        return Err(PolicyError::BadMcpName(id.to_owned()));
+    };
+    mcp_tool(server, tool).map_err(|_| PolicyError::BadMcpName(id.to_owned()))
 }
 
 /// The most allowed domains a profile holds.
@@ -515,6 +627,7 @@ pub fn default_rule(class: ActionClass) -> Rule {
         | ActionClass::NetWrite
         | ActionClass::CommsSend
         | ActionClass::MoneySpend
+        | ActionClass::McpCall
         | ActionClass::BudgetThreshold => Rule::Ask,
         // Provider-side tools are decided before a run and are off unless the profile allows
         // them; `unknown` is never allowed.
@@ -536,7 +649,8 @@ pub fn risk_of(action: &Action) -> Risk {
         ActionClass::DeleteLocal
         | ActionClass::ExecShell
         | ActionClass::NetWrite
-        | ActionClass::CommsSend => Risk::High,
+        | ActionClass::CommsSend
+        | ActionClass::McpCall => Risk::High,
         ActionClass::MoneySpend | ActionClass::Unknown => Risk::Critical,
     }
 }
@@ -571,7 +685,11 @@ pub fn can_approve(risk: Risk, how: Approval) -> bool {
 /// The classes that can send data out of the Mac (T28).
 fn is_way_out(class: ActionClass) -> bool {
     match class {
-        ActionClass::NetWrite | ActionClass::CommsSend | ActionClass::NetReadUnlisted => true,
+        // An MCP server can do anything with what it's sent.
+        ActionClass::NetWrite
+        | ActionClass::CommsSend
+        | ActionClass::NetReadUnlisted
+        | ActionClass::McpCall => true,
         ActionClass::ReadLocal
         | ActionClass::ReadLocalOutside
         | ActionClass::WriteLocal
@@ -604,6 +722,7 @@ fn what(class: ActionClass) -> &'static str {
         ActionClass::NetWrite => "Sending data to a website",
         ActionClass::CommsSend => "Sending a message or email",
         ActionClass::MoneySpend => "Spending money",
+        ActionClass::McpCall => "Using a tool from an MCP server",
         ActionClass::ProviderTools => "Using the provider's own tools",
         ActionClass::BudgetThreshold => "Going past the spend limit",
         ActionClass::Unknown => "An action Corral doesn't recognize",
@@ -727,6 +846,13 @@ impl Policy {
                 }
             }
         }
+        let mcp_ceiling = ceilings.ceiling(ActionClass::McpCall);
+        if profile.mcp_tools.values().any(|rule| *rule > mcp_ceiling) {
+            return Err(PolicyError::AboveCeiling {
+                class: ActionClass::McpCall,
+                ceiling: mcp_ceiling,
+            });
+        }
         if profile.net_allow.len() > MAX_NET_ALLOW {
             return Err(PolicyError::TooManyDomains(profile.net_allow.len()));
         }
@@ -772,6 +898,52 @@ impl Policy {
             ceiling,
             editable: editable(class),
         }
+    }
+
+    /// This policy with `tool`'s own rule set (`None` goes back to the `mcp.call` rule), or why
+    /// it can't be (TP-MCP-04): a bad name, or a rule above the `mcp.call` ceiling.
+    pub fn with_mcp_rule(&self, tool: &str, rule: Option<Rule>) -> Result<Policy, PolicyError> {
+        let tool = mcp_tool_id(tool)?;
+        let mut profile = self.profile.clone();
+        match rule {
+            Some(rule) => {
+                let ceiling = self.ceilings.ceiling(ActionClass::McpCall);
+                if rule > ceiling {
+                    return Err(PolicyError::AboveCeiling {
+                        class: ActionClass::McpCall,
+                        ceiling,
+                    });
+                }
+                profile.mcp_tools.insert(tool, rule);
+            }
+            None => {
+                profile.mcp_tools.remove(&tool);
+            }
+        }
+        Ok(Policy::with_ceilings(profile, self.ceilings.clone()))
+    }
+
+    /// `tool`'s own rule, if the profile sets one.
+    pub fn mcp_rule(&self, tool: &str) -> Option<Rule> {
+        self.profile.mcp_tools.get(tool).copied()
+    }
+
+    /// This policy with `server`'s output trusted or not (TP-MCP-06).
+    pub fn with_mcp_trusted(&self, server: &str, trusted: bool) -> Result<Policy, PolicyError> {
+        mcp_server(server)?;
+        let mut profile = self.profile.clone();
+        if trusted {
+            profile.mcp_trusted.insert(server.to_owned());
+        } else {
+            profile.mcp_trusted.remove(server);
+        }
+        Ok(Policy::with_ceilings(profile, self.ceilings.clone()))
+    }
+
+    /// Whether what `server` returns marks a run untrusted (T28): yes, unless the profile
+    /// trusts that server.
+    pub fn mcp_taints(&self, server: &str) -> bool {
+        !self.profile.mcp_trusted.contains(server)
     }
 
     /// This policy with `edit` applied, under the same ceilings, or why it can't be (TP-PED-03):
@@ -827,9 +999,28 @@ impl Policy {
                 reason: "Corral doesn't know what this action does, so it's blocked.".into(),
             };
         }
-        let rule = self
-            .profile
-            .rule(action.class)
+        // An MCP call is decided by its tool's own rule when the profile has one (TP-MCP-02).
+        let own_tool = match action.class {
+            ActionClass::McpCall => action
+                .destination
+                .as_deref()
+                .and_then(|tool| self.profile.mcp_tools.get(tool).copied()),
+            ActionClass::ReadLocal
+            | ActionClass::ReadLocalOutside
+            | ActionClass::WriteLocal
+            | ActionClass::DeleteLocal
+            | ActionClass::ExecShell
+            | ActionClass::NetRead
+            | ActionClass::NetReadUnlisted
+            | ActionClass::NetWrite
+            | ActionClass::CommsSend
+            | ActionClass::MoneySpend
+            | ActionClass::ProviderTools
+            | ActionClass::BudgetThreshold
+            | ActionClass::Unknown => None,
+        };
+        let rule = own_tool
+            .or_else(|| self.profile.rule(action.class))
             .unwrap_or_else(|| default_rule(action.class))
             .min(self.ceilings.ceiling(action.class));
         match rule {
