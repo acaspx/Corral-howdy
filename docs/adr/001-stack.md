@@ -72,6 +72,8 @@ step 2). Supersedes the "confirm after Spike S1" note in [01-system-design.md §
    the resource bundle without the generated accessor, else draw plain system glass.
 2. **`swift build` (what swift-rs runs) doesn't compile Metal.** The shader is compiled with
    `xcrun metal` / `metallib` and copied into `Contents/Resources` through `bundle.resources`.
+   For development, `build.rs` compiles it beside the binary (2026-11-29, TP-GLASS-06); the
+   `bundle.resources` step for the packaged app comes with packaging.
 3. **Notifications need a real .app on disk.** `UNUserNotificationCenter` traps in a bare binary,
    even one with an embedded Info.plist (Tauri dev builds have one). Swift checks for a `.app`
    bundle path before touching it.
