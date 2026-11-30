@@ -140,6 +140,27 @@ public struct CorralPromptBarState: Equatable, Sendable {
         return take(suggestions[index])
     }
 
+    /// Words heard by push-to-talk (TP-VOICE-01): in at the cursor, spaced from the text on both
+    /// sides, unsent. Nothing while a send waits.
+    public mutating func heard(_ words: String) -> Action {
+        guard !sending, !words.isEmpty else { return .none }
+        let split = String.Index(utf16Offset: min(cursor, text.utf16.count), in: text)
+        let before = String(text[..<split])
+        let after = String(text[split...])
+        let lead = before.isEmpty || before.last?.isWhitespace == true ? "" : " "
+        let trail = after.isEmpty || after.first?.isWhitespace == true ? "" : " "
+        let inserted = lead + words + trail
+        text = before + inserted + after
+        cursor = before.utf16.count + inserted.utf16.count
+        textChanged()
+        return .edited
+    }
+
+    /// Push-to-talk couldn't listen: the bar's line says why until the next edit.
+    public mutating func voiceProblem(_ why: String) {
+        message = .refused(why)
+    }
+
     /// Rust's answer arrived. `nil` is an edit's answer: nothing to do here.
     public mutating func answered(_ outcome: CorralPromptBarOutcome?) {
         guard let outcome else { return }

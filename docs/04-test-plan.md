@@ -487,9 +487,9 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-E2E-06** J1 on the bundled e2e app (`native/CorralE2E/UITests/J1Tests.swift`, nightly): a first launch with an empty corral; the key connects and Grok drops in; the agent editor renames it Ada, and the drop takes the name; a task sent from Ada's card puts its trace column above the corral, labelled with the task, while the ring turns; when the run finishes the column folds, the card shows the answer, and Send back makes Ada available again. The e2e build's logos are a real 64 × 64 picture, so the drop shows a logo, not its monogram
 
 ### Voice
-- **TP-VOICE-01** Push-to-talk start/stop; transcript lands in the prompt bar unsent
+- **TP-VOICE-01** Push-to-talk start/stop; transcript lands in the prompt bar unsent. In Swift (`CorralVoiceTests.swift`, fake engine): letting go hands the words, on one line, without control characters, trimmed and capped at 2,000 characters, to the bar at the cursor, spaced from the text around it, never sent; letting go while the engine starts still finishes; silence hands nothing on; a cancel drops what was heard; one press at a time; words heard while a send waits change nothing
 - **TP-VOICE-02** Command grammar: deploy / prompt / pause / stop. In the core (`crates/corral-core/tests/voice.rs`): a verb at the start, then agents the corral knows (any case, with or without spaces, or ID; joined by commas, `and`, `&`; `everyone`): stop, pause, ask/tell/deploy … to a task, approve and deny one agent; anything else, or an unknown name, is dictation for the prompt bar
-- **TP-VOICE-03** Microphone indicator shown whenever audio is captured
+- **TP-VOICE-03** Microphone indicator shown whenever audio is captured. In Swift: the mic button fills coral from the press until the engine says capture stopped, including while it starts; a cancel while it starts stops it as soon as it has; a start that fails (microphone not allowed, language unsupported) says why in the bar's line and leaves nothing listening
 - **TP-VOICE-04** A voice "approve" on a high or critical checkpoint is rejected and explained. The policy refuses the voice gesture (TP-POL-09); `corral_core::voice::voice_cant_approve` says what to do instead (click Approve; Touch ID for critical)
 
 ### Sync (v1.1)
