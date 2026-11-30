@@ -34,9 +34,10 @@ use crate::bridge::{
     AuthOutcome, BridgeError, Intent, NotificationRequest, PromptBarSnapshot, RosterSnapshot,
 };
 use crate::chatgpt_signin::ChatGptSignIn;
+use crate::claude_code::{ClaudeCodeRuns, ClaudeCodeSetup};
 use crate::corral_order::{CorralOrder, CorralSettingsView};
 use crate::corral_settings::{CorralControl, CorralSettings};
-use crate::corral_state::{CorralState, corral_for};
+use crate::corral_state::{CorralState, corral_with};
 use crate::keys::Keys;
 use crate::keys::connected;
 use crate::linked::LinkedStore;
@@ -47,7 +48,9 @@ use crate::provider_tools::ProviderTools;
 use crate::touch_id::{Finished, TouchIdDesk};
 use crate::traces::Traces;
 use corral_adapters::agent::{MessagesAgent, ProviderTool, ResponsesAgent, ToolSetup};
-use corral_adapters::catalog::{AgentRouter, ModelChoice, Rebuilt, Switched, agent_for, models};
+use corral_adapters::catalog::{
+    AgentRouter, CliAgent, ModelChoice, Rebuilt, Switched, agent_for, models,
+};
 use corral_adapters::chatgpt::{ChatGptPlan, PlanAgent, PlanBuild};
 use corral_adapters::linked::{LinkChange, LinkedApp, LinkedSettings};
 use corral_adapters::logos::LogoId;
@@ -111,6 +114,8 @@ pub struct Corral {
     names: AgentNames,
     /// The ChatGPT plan GPT runs on (ADR-017).
     plan: Arc<ChatGptPlan>,
+    /// Whether Claude Code's adapter is added (TP-ACP-16).
+    claude_code: Arc<ClaudeCodeSetup>,
 }
 
 impl Corral {
@@ -241,7 +246,12 @@ impl Corral {
     pub fn refresh(&self, store: &dyn SecretStore) {
         let connected = connected(store, &self.plan);
         let linked = self.linked_settings();
-        let agents = corral_for(&connected, &linked, &self.names);
+        let agents = corral_with(
+            &connected,
+            &linked,
+            &self.names,
+            &added_cli(&self.claude_code),
+        );
         if let Some(controls) = &self.controls {
             // Only the agents Corral runs take tasks; a linked drop never does (ADR-005).
             controls.set_agents(agents.runnable);
@@ -370,7 +380,8 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
         eprintln!("corral: {problem}");
     }
     let names = app.state::<AgentNames>().inner().clone();
-    let agents = corral_for(&connected, &linked, &names);
+    let claude_code = Arc::clone(app.state::<Arc<ClaudeCodeSetup>>().inner());
+    let agents = corral_with(&connected, &linked, &names, &added_cli(&claude_code));
     let feed = Arc::new(CorralFeed {
         views: Mutex::new(CorralState::open(
             order,
@@ -423,6 +434,7 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
         desk,
         touch_id: Arc::new(Mutex::new(TouchIdDesk::default())),
         plan,
+        claude_code,
     };
     // The slot is empty: this is its only writer, and `start` runs once.
     if corral_slot.set(corral.clone()).is_err() {
@@ -549,7 +561,34 @@ fn provider_drivers(
     drivers.insert(agent_for(Provider::Xai).id, grok);
     drivers.insert(agent_for(Provider::Anthropic).id, claude);
     drivers.insert(agent_for(Provider::OpenAi).id, gpt);
+    // Claude Code, built for each run from the adapter added then (TP-ACP-16). Without a home or
+    // data folder it has no driver, and a task given to it ends with a plain message.
+    match (app.path().home_dir(), app.path().app_data_dir()) {
+        (Ok(home), Ok(data)) => {
+            let runs = ClaudeCodeRuns::new(
+                Arc::clone(app.state::<Arc<ClaudeCodeSetup>>().inner()),
+                app.state::<Keys>().0.clone(),
+                editor.policies().clone(),
+                Arc::clone(desk),
+                home,
+                data,
+            );
+            drivers.insert(CliAgent::ClaudeCode.agent_card().id, Arc::new(runs));
+        }
+        (Err(e), _) | (_, Err(e)) => {
+            eprintln!("corral: Claude Code can't run without a home and data folder: {e}");
+        }
+    }
     Ok(drivers)
+}
+
+/// The CLI agents the user added.
+fn added_cli(claude_code: &ClaudeCodeSetup) -> Vec<CliAgent> {
+    if claude_code.added().is_some() {
+        vec![CliAgent::ClaudeCode]
+    } else {
+        Vec::new()
+    }
 }
 
 /// `provider`'s agent from `build`, built again for the run after its policy or its settings

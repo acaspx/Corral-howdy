@@ -50,6 +50,8 @@ struct Launch {
     session_meta: Option<serde_json::Value>,
     /// Files of Corral's the agent reads its settings from, written before each run.
     config_files: Vec<(PathBuf, String)>,
+    /// A folder put first on the agent's `PATH`.
+    path_prefix: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -72,6 +74,7 @@ impl AcpDriver {
                 sign_in: None,
                 session_meta: None,
                 config_files: Vec::new(),
+                path_prefix: None,
             },
             tools: None,
             terminals: None,
@@ -166,6 +169,15 @@ impl AcpDriver {
         self.launch
             .config_files
             .push((path.into(), contents.into()));
+        self
+    }
+
+    /// The same, with `dir` first on the agent's `PATH`: the folder its program was installed in,
+    /// so a script's `#!/usr/bin/env node` finds the runtime installed beside it even when Corral
+    /// was opened with the system's short `PATH`.
+    #[must_use]
+    pub fn with_path_prefix(mut self, dir: &std::path::Path) -> Self {
+        self.launch.path_prefix = Some(dir.to_path_buf());
         self
     }
 
@@ -409,6 +421,17 @@ fn prepare(launch: &Launch) -> Result<(AgentCommand, Vec<(String, String)>), Str
         }
     }
     let mut env = scrubbed_env(&command, std::env::vars());
+    if let Some(dir) = &launch.path_prefix {
+        let dir = dir.to_string_lossy();
+        let path = match env.iter().position(|(var, _)| var == "PATH") {
+            Some(i) => {
+                let (_, rest) = env.remove(i);
+                format!("{dir}:{rest}")
+            }
+            None => dir.into_owned(),
+        };
+        env.push(("PATH".to_owned(), path));
+    }
     if let Some(key) = &launch.key {
         let name = key.provider.display_name();
         let secret = match key.store.get(key.provider) {

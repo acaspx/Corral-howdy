@@ -77,8 +77,13 @@ ADR-005's rule, unchanged.
   - **Gaps:** what it reads, searches and lists doesn't ask, its web tools don't go through
     Corral, an approved edit or command runs in its own process, and a project's
     `.claude` settings can pre-approve a tool (T22). The deploy sheet and the agent card list
-    these. Because it runs on a key, Corral's dollar limits apply to it; the key's own Console
-    spend limit is the backstop.
+    these. Corral can't meter its spend (the adapter makes its own model requests), so its
+    dollar limits don't apply to it: the key's own spend limit in the Claude Console is the
+    control, and adding Claude Code says so (corrected 2026-11-29).
+  - **Adding it** (Settings): Corral offers the adapters found where npm puts them, keeps the
+    path as installed and the SHA-256 of the file it resolves to, and shows what it can't see
+    before the user adds it. The adapter's own folder goes first on its `PATH`, so it finds the
+    Node installed beside it.
 - **Spend becomes usage.** A subscription has no per-token price, so dollar caps don't apply to
   these agents. Their card shows the plan's usage where the vendor reports it. The run limits
   that aren't money (turns, time, the loop limit) still apply. A usage-limit error stops the run

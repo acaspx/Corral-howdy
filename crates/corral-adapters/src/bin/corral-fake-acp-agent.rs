@@ -26,7 +26,7 @@
 //! - `orphan PIDFILE`: starts a shell that writes its PID to PIDFILE and sleeps, and ends the
 //!   turn without releasing it.
 //! - `haskey`: says "key ok" when `ANTHROPIC_API_KEY` is the test key, else "no key"; `config`
-//!   says its `CLAUDE_CONFIG_DIR`; `mode` says its permission mode.
+//!   says its `CLAUDE_CONFIG_DIR`; `path` says its `PATH`; `mode` says its permission mode.
 //! - `switch`: tells Corral it switched to `bypassPermissions` mode, then waits.
 //!
 //! - `meta` says the `_meta` the session was opened with; `settings` says what's in
@@ -276,6 +276,11 @@ fn main() {
                         let ok = std::env::var("ANTHROPIC_API_KEY").as_deref()
                             == Ok("sk-ant-corral-fake-key-0001"); // gitleaks:allow
                         agent.say(if ok { "key ok" } else { "no key" });
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("path", None, None) => {
+                        let path = std::env::var("PATH").unwrap_or_default();
+                        agent.say(&path);
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
                     ("config", None, None) => {

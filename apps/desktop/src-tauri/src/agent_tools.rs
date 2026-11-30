@@ -66,6 +66,31 @@ pub fn file_tools_under(
     })
 }
 
+/// The tools an ACP agent's permission requests are decided as (`corral_adapters::acp::
+/// permission_tools`), under `policy`, with checkpoints on `desk`, for an agent working in
+/// `folder` (made if missing: the agent starts there). It gets no file tools: it carries out what
+/// it's allowed itself (TP-ACP-09, 16).
+pub fn permission_tools_under(
+    folder: &Path,
+    desk: Arc<CheckpointDesk>,
+    policy: Policy,
+) -> Result<ToolSetup, String> {
+    std::fs::create_dir_all(folder)
+        .map_err(|e| format!("couldn't make {}: {e}", folder.display()))?;
+    let mut gateway = ToolGateway::new();
+    for tool in corral_adapters::acp::permission_tools() {
+        gateway
+            .register(tool)
+            .map_err(|e| format!("couldn't set up the permission requests: {e}"))?;
+    }
+    Ok(ToolSetup {
+        policy,
+        gateway: Arc::new(gateway),
+        desk,
+        ids: random_ids(),
+    })
+}
+
 /// `setup` with one rule more, allowing provider-side tools: the same tools, desk and IDs, and
 /// the agent's own rules otherwise (TP-PED-06).
 pub fn allowing_provider_tools(setup: ToolSetup) -> Result<ToolSetup, String> {

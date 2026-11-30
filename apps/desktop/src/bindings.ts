@@ -424,3 +424,39 @@ revoked: boolean,
  * The status after.
  */
 status: ChatGptStatus, };
+
+export type ClaudeCodeStatus = {
+/**
+ * The adapter added, if any.
+ */
+added: ClaudeCodeAdded | null,
+/**
+ * Adapters found where npm puts them, to offer.
+ */
+found: Array<string>,
+/**
+ * Whether the Anthropic key it runs on is connected.
+ */
+keyConnected: boolean,
+/**
+ * How to install the adapter.
+ */
+install: string,
+/**
+ * What Corral can't see or stop for it.
+ */
+gaps: Array<string>,
+/**
+ * Why the saved setup couldn't be read, if it couldn't.
+ */
+problem: string | null, };
+
+export type ClaudeCodeAdded = {
+/**
+ * Its path as installed.
+ */
+program: string,
+/**
+ * Its SHA-256, lowercase hex.
+ */
+sha256: string, };

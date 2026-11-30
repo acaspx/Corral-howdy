@@ -148,6 +148,54 @@ pub fn corral_agents(connected: &[Provider], linked: &LinkedSettings) -> Vec<Age
     cards
 }
 
+/// A CLI agent Corral launches over the Agent Client Protocol once the user adds it (M5,
+/// ADR-017). Each is its own agent, beside its provider's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CliAgent {
+    /// Anthropic's Claude Code, on the user's Anthropic key (TP-ACP-16).
+    ClaudeCode,
+}
+
+impl CliAgent {
+    /// Every CLI agent, in the order the corral adds them.
+    pub const ALL: [Self; 1] = [Self::ClaudeCode];
+
+    /// Its drop.
+    pub fn agent_card(self) -> AgentCard {
+        let (id, name, monogram) = match self {
+            Self::ClaudeCode => ("claude-code", "Claude Code", "CC"),
+        };
+        AgentCard {
+            id: AgentId::from(id),
+            name: name.into(),
+            monogram: monogram.into(),
+        }
+    }
+
+    /// The provider whose key it runs on.
+    pub fn provider(self) -> Provider {
+        match self {
+            Self::ClaudeCode => Provider::Anthropic,
+        }
+    }
+
+    /// The CLI agent behind one of the corral's agents.
+    pub fn from_agent(agent: &AgentId) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|cli| &cli.agent_card().id == agent)
+    }
+}
+
+/// The `added` CLI agents whose key is `connected`, in [`CliAgent::ALL`] order.
+pub fn cli_agents_for(connected: &[Provider], added: &[CliAgent]) -> Vec<AgentCard> {
+    CliAgent::ALL
+        .into_iter()
+        .filter(|cli| added.contains(cli) && connected.contains(&cli.provider()))
+        .map(CliAgent::agent_card)
+        .collect()
+}
+
 /// Runs each task with its agent's driver. An agent with no driver ends its run with a message.
 pub struct AgentRouter {
     drivers: HashMap<AgentId, Arc<dyn RunDriver>>,
