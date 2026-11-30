@@ -13,10 +13,16 @@
 //!
 //! Anything else is dictation: the words go to the prompt bar, unsent (TP-VOICE-01). So is a
 //! command with a name the corral doesn't know, so a misheard name never acts.
+//!
+//! [`decide`] turns a phrase into what the corral does now: approve and deny answer the
+//! checkpoint the agent's card shows, or nothing happens and the bar says why. After a command
+//! acts, [`said_task`], [`said_controls`] and [`said_answer`] say what happened, in names.
 
+use crate::controls::ControlError;
 use crate::domain::Risk;
-use crate::ids::AgentId;
+use crate::ids::{AgentId, CheckpointId};
 use crate::mention::{Addressee, named};
+use crate::prompt_bar::{BarAgent, Sent, and_list, name_of};
 
 /// What a spoken phrase does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +63,192 @@ pub fn voice_cant_approve(risk: Risk) -> Option<&'static str> {
         Risk::High => Some("Voice can't approve a high-risk action. Click Approve on its card."),
         Risk::Critical => {
             Some("Voice can't approve a critical action. Approve it with Touch ID on its card.")
+        }
+    }
+}
+
+/// The checkpoint an agent's card shows: what "approve" and "deny" answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    /// The checkpoint, by its single-use ID.
+    pub checkpoint: CheckpointId,
+    /// How much is at stake.
+    pub risk: Risk,
+}
+
+/// What the corral does about a spoken phrase now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoiceAct {
+    /// Not a command: the words for the prompt bar, unsent.
+    Dictate(String),
+    /// Give these agents this task, through the bar's rules ([`crate::prompt_bar::send_to`]).
+    Task {
+        /// The agents named, each once, in the order said.
+        agents: Vec<AgentId>,
+        /// The task, as said.
+        task: String,
+    },
+    /// Pause these agents.
+    Pause(Vec<AgentId>),
+    /// Stop these agents.
+    Stop(Vec<AgentId>),
+    /// Approve the checkpoint this agent's card shows, with the voice gesture. The policy checks
+    /// the gesture again (TP-POL-09).
+    Approve {
+        /// The agent.
+        agent: AgentId,
+        /// The checkpoint its card shows.
+        checkpoint: CheckpointId,
+    },
+    /// Deny the checkpoint this agent's card shows.
+    Deny {
+        /// The agent.
+        agent: AgentId,
+        /// The checkpoint its card shows.
+        checkpoint: CheckpointId,
+    },
+    /// Nothing happens; the bar's line says why.
+    Refused(String),
+}
+
+/// What `transcript` does, given the corral's `agents` and the checkpoint each card shows
+/// (`waiting`). A spoken approve of a high or critical checkpoint, or an approve or deny with
+/// nothing waiting, does nothing and says why (TP-VOICE-04).
+pub fn decide(
+    transcript: &str,
+    agents: &[BarAgent],
+    waiting: impl Fn(&AgentId) -> Option<Waiting>,
+) -> VoiceAct {
+    let addressees: Vec<Addressee> = agents.iter().map(|a| a.agent.clone()).collect();
+    match hear(transcript, &addressees) {
+        Spoken::Dictation(words) => VoiceAct::Dictate(words),
+        Spoken::Task { agents, task } => VoiceAct::Task { agents, task },
+        Spoken::Pause(ids) => VoiceAct::Pause(ids),
+        Spoken::Stop(ids) => VoiceAct::Stop(ids),
+        Spoken::Approve(agent) => match waiting(&agent) {
+            None => VoiceAct::Refused(not_waiting(agents, &agent)),
+            Some(shown) => match voice_cant_approve(shown.risk) {
+                Some(why) => VoiceAct::Refused(why.to_owned()),
+                None => VoiceAct::Approve {
+                    agent,
+                    checkpoint: shown.checkpoint,
+                },
+            },
+        },
+        Spoken::Deny(agent) => match waiting(&agent) {
+            None => VoiceAct::Refused(not_waiting(agents, &agent)),
+            Some(shown) => VoiceAct::Deny {
+                agent,
+                checkpoint: shown.checkpoint,
+            },
+        },
+    }
+}
+
+fn not_waiting(agents: &[BarAgent], agent: &AgentId) -> String {
+    format!("{} isn't waiting on you.", name_of(agents, agent))
+}
+
+/// What the bar's line says after a spoken command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    /// Something happened.
+    Done(String),
+    /// Nothing did, and why.
+    Refused(String),
+}
+
+/// A control a spoken command used on each agent it named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    /// Stop.
+    Stop,
+    /// Pause.
+    Pause,
+}
+
+/// What a spoken task did: who got it, and who didn't and why.
+pub fn said_task(sent: Result<Sent, String>, agents: &[BarAgent]) -> Said {
+    match sent {
+        Ok(Sent {
+            note: Some(note), ..
+        }) => Said::Done(note),
+        Ok(Sent { agents: got, .. }) => {
+            let names: Vec<String> = got.iter().map(|id| name_of(agents, id)).collect();
+            Said::Done(format!("Sent to {}.", and_list(&names)))
+        }
+        Err(why) => Said::Refused(why),
+    }
+}
+
+/// What a spoken stop or pause did, agent by agent. When it worked on someone, the agents that
+/// had nothing to stop or pause go unmentioned, so "stop everyone" names only who stopped.
+pub fn said_controls(
+    control: Control,
+    results: Vec<(AgentId, Result<(), ControlError>)>,
+    agents: &[BarAgent],
+) -> Said {
+    let mut done = Vec::new();
+    let mut idle = Vec::new();
+    let mut other = Vec::new();
+    for (agent, result) in results {
+        let name = name_of(agents, &agent);
+        match result {
+            Ok(()) => done.push(name),
+            Err(ControlError::NothingToStop(_) | ControlError::NothingToPause(_)) => {
+                idle.push(name);
+            }
+            Err(ControlError::CantPause(_)) => {
+                other.push(format!("{name} can't pause; stop it instead."));
+            }
+            Err(e) => {
+                let verb = match control {
+                    Control::Stop => "stop",
+                    Control::Pause => "pause",
+                };
+                let mut why = e.to_string();
+                if !why.ends_with('.') {
+                    why.push('.');
+                }
+                other.push(format!("{name} couldn't {verb}: {why}"));
+            }
+        }
+    }
+    if done.is_empty() {
+        let mut why = Vec::new();
+        match idle.as_slice() {
+            [] => {}
+            [one] => why.push(format!("{one} isn't working on anything.")),
+            many => why.push(format!("{} aren't working on anything.", and_list(many))),
+        }
+        why.extend(other);
+        return Said::Refused(why.join(" "));
+    }
+    let verb = match control {
+        Control::Stop => "Stopped",
+        Control::Pause => "Pausing",
+    };
+    let mut said = vec![format!("{verb} {}.", and_list(&done))];
+    said.extend(other);
+    Said::Done(said.join(" "))
+}
+
+/// What a spoken approve (`approve` true) or deny of `agent`'s checkpoint did.
+pub fn said_answer(
+    agent: &AgentId,
+    approve: bool,
+    result: Result<(), String>,
+    agents: &[BarAgent],
+) -> Said {
+    let name = name_of(agents, agent);
+    match result {
+        Ok(()) if approve => Said::Done(format!("Approved {name}'s request.")),
+        Ok(()) => Said::Done(format!("Denied {name}'s request.")),
+        Err(mut why) => {
+            if !why.ends_with('.') {
+                why.push('.');
+            }
+            Said::Refused(format!("{name}'s request wasn't answered: {why}"))
         }
     }
 }

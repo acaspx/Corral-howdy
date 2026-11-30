@@ -193,7 +193,7 @@ Progress: the nightly live smoke is wired (2026-11-19: `.github/workflows/live-s
 ## M6: Voice (~1.5 weeks; can start after M2)
 1. ~~`corral-voice` crate reusing Handy's approach~~ Apple's on-device `SpeechAnalyzer` in the Swift layer (ADR-018, decided 2026-11-29). What a transcript does is `corral_core::voice` ✅ 2026-11-29 (TP-VOICE-02, 04)
 2. Push-to-talk hotkey → transcript in prompt bar (edit before send by default). The bar's mic button, held to talk, puts the words in the bar at the cursor, unsent; the indicator is on from the press until capture stops ✅ 2026-11-30 (TP-VOICE-01, 03; `CorralVoiceSession`, `CorralAppleSpeech`). Still to do: a hold-to-talk key that works with the bar closed (with item 3), and the `com.apple.security.device.audio-input` entitlement once M8 signs with the hardened runtime
-3. Voice commands: deploy, prompt, pause, stop; **cannot approve high/critical**
+3. Voice commands: deploy, prompt, pause, stop; **cannot approve high/critical**. What push-to-talk heard goes to the core (`voice::decide`): stop, pause, a task, approve and deny act on the agents named, and the bar's line says what happened; anything else lands in the bar, unsent. Approve answers the checkpoint the card shows, with the voice gesture ✅ 2026-11-30 (TP-VOICE-01, 02, 04)
 4. Microphone permission flow + clear in-use indicator
 
 **Exit:** TP-VOICE-* green, including TP-VOICE-04 (voice approval of a high-risk checkpoint is impossible); WER on the command phrase set ≤ 5%.

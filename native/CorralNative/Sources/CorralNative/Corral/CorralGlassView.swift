@@ -68,6 +68,9 @@ public enum CorralIntent: Equatable, Sendable {
     case promptBarEdited(seq: UInt32, text: String, cursor: Int, selection: [String])
     /// Return (`all` false) or Deploy all (`all` true) in the prompt bar. Rust decides who it goes to.
     case promptBarSend(seq: UInt32, text: String, selection: [String], all: Bool)
+    /// What push-to-talk heard, cleaned (ADR-018). Rust decides whether it's a command or words
+    /// for the bar, and answers through `corral_native_voice_answer`.
+    case voiceHeard(text: String)
 }
 
 /// Springs drops between layouts so the shape morphs instead of jumping.

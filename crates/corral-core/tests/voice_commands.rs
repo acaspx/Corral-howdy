@@ -9,7 +9,9 @@ use corral_core::domain::Risk;
 use corral_core::ids::{AgentId, CheckpointId, RunId};
 use corral_core::mention::Addressee;
 use corral_core::prompt_bar::{BarAgent, BarStatus, Sent, send_to};
-use corral_core::voice::{Control, Said, VoiceAct, Waiting, decide, said_answer, said_controls, said_task};
+use corral_core::voice::{
+    Control, Said, VoiceAct, Waiting, decide, said_answer, said_controls, said_task,
+};
 
 fn bar_agent(id: &str, name: &str, status: BarStatus) -> BarAgent {
     BarAgent {
@@ -117,7 +119,8 @@ fn tp_voice_02_approve_or_deny_with_nothing_waiting_does_nothing_and_says_so() {
 
 #[test]
 fn tp_voice_04_a_spoken_approve_of_a_high_or_critical_checkpoint_is_refused_and_explained() {
-    let VoiceAct::Refused(high) = decide("approve Scout", &agents(), scout_waits(Risk::High)) else {
+    let VoiceAct::Refused(high) = decide("approve Scout", &agents(), scout_waits(Risk::High))
+    else {
         panic!("a high-risk approve by voice must not act");
     };
     assert!(high.contains("Click Approve"), "{high}");
@@ -132,14 +135,19 @@ fn tp_voice_04_a_spoken_approve_of_a_high_or_critical_checkpoint_is_refused_and_
 #[test]
 fn tp_voice_02_a_spoken_task_goes_to_the_agents_named_with_the_bar_s_rules() {
     let mut deployed = Vec::new();
-    let sent = send_to(&ids(&["grok", "claude-code"]), "plan the trip", &agents(), |agent, task| {
-        deployed.push((agent.clone(), task.to_owned()));
-        if agent.as_str() == "claude-code" {
-            Err(ControlError::Busy(agent.clone()))
-        } else {
-            Ok(RunId::from("run-1"))
-        }
-    });
+    let sent = send_to(
+        &ids(&["grok", "claude-code"]),
+        "plan the trip",
+        &agents(),
+        |agent, task| {
+            deployed.push((agent.clone(), task.to_owned()));
+            if agent.as_str() == "claude-code" {
+                Err(ControlError::Busy(agent.clone()))
+            } else {
+                Ok(RunId::from("run-1"))
+            }
+        },
+    );
     assert_eq!(
         deployed,
         vec![
@@ -151,8 +159,13 @@ fn tp_voice_02_a_spoken_task_goes_to_the_agents_named_with_the_bar_s_rules() {
         said_task(sent, &agents()),
         Said::Done("Sent to Grok. Claude Code is busy.".into())
     );
-    let all = send_to(&ids(&["grok"]), "go", &agents(), |_, _| Ok(RunId::from("run-2")));
-    assert_eq!(said_task(all, &agents()), Said::Done("Sent to Grok.".into()));
+    let all = send_to(&ids(&["grok"]), "go", &agents(), |_, _| {
+        Ok(RunId::from("run-2"))
+    });
+    assert_eq!(
+        said_task(all, &agents()),
+        Said::Done("Sent to Grok.".into())
+    );
     let none = send_to(&ids(&["claude-code"]), "go", &agents(), |agent, _| {
         Err(ControlError::Busy(agent.clone()))
     });
@@ -193,7 +206,10 @@ fn tp_voice_02_after_a_stop_or_pause_the_bar_says_what_happened_in_names() {
         Control::Pause,
         vec![
             (id("scout"), Ok(())),
-            (id("claude-code"), Err(ControlError::CantPause(id("claude-code")))),
+            (
+                id("claude-code"),
+                Err(ControlError::CantPause(id("claude-code"))),
+            ),
         ],
         &agents(),
     );
@@ -223,8 +239,15 @@ fn tp_voice_02_after_an_answer_the_bar_says_whose_request_it_was() {
         Said::Done("Denied Scout's request.".into())
     );
     assert_eq!(
-        said_answer(&id("scout"), true, Err("the checkpoint was already answered".into()), &agents()),
-        Said::Refused("Scout's request wasn't answered: the checkpoint was already answered.".into())
+        said_answer(
+            &id("scout"),
+            true,
+            Err("the checkpoint was already answered".into()),
+            &agents()
+        ),
+        Said::Refused(
+            "Scout's request wasn't answered: the checkpoint was already answered.".into()
+        )
     );
 }
 
@@ -235,5 +258,8 @@ fn a_sent_task_reports_like_the_bar() {
         agents: ids(&["grok", "scout"]),
         note: None,
     });
-    assert_eq!(said_task(sent, &agents()), Said::Done("Sent to Grok and Scout.".into()));
+    assert_eq!(
+        said_task(sent, &agents()),
+        Said::Done("Sent to Grok and Scout.".into())
+    );
 }

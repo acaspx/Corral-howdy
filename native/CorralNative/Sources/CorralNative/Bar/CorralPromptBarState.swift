@@ -141,9 +141,10 @@ public struct CorralPromptBarState: Equatable, Sendable {
     }
 
     /// Words heard by push-to-talk (TP-VOICE-01): in at the cursor, spaced from the text on both
-    /// sides, unsent. Nothing while a send waits.
+    /// sides, unsent; the bar opens if it's closed. Nothing while a send waits.
     public mutating func heard(_ words: String) -> Action {
         guard !sending, !words.isEmpty else { return .none }
+        isOpen = true
         let split = String.Index(utf16Offset: min(cursor, text.utf16.count), in: text)
         let before = String(text[..<split])
         let after = String(text[split...])
@@ -154,6 +155,12 @@ public struct CorralPromptBarState: Equatable, Sendable {
         cursor = before.utf16.count + inserted.utf16.count
         textChanged()
         return .edited
+    }
+
+    /// What a spoken command did (TP-VOICE-02): the bar's line says it until the next edit. The
+    /// draft stays.
+    public mutating func voiceNote(_ note: String) {
+        message = .note(note)
     }
 
     /// Push-to-talk couldn't listen: the bar's line says why until the next edit.

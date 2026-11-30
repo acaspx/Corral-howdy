@@ -139,6 +139,8 @@ final class PlaygroundModel: ObservableObject {
             note("promptBarEdited #\(seq) at \(cursor): \(text)")
         case .promptBarSend(let seq, let text, let selection, let all):
             note("promptBarSend #\(seq)\(all ? " to all" : "") \(selection.joined(separator: ", ")): \(text)")
+        case .voiceHeard(let text):
+            note("voiceHeard: \(text)")
         }
     }
 

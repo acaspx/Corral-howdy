@@ -7,7 +7,7 @@
 
 use crate::bridge::{
     self, AuthRequest, BridgeError, Intent, NotificationRequest, PromptBarSnapshot, RosterSnapshot,
-    Status,
+    Status, VoiceAnswer,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
@@ -24,6 +24,7 @@ unsafe extern "C" {
     fn corral_native_notify(bytes: *const u8, len: isize) -> i32;
     fn corral_native_authenticate(bytes: *const u8, len: isize) -> i32;
     fn corral_native_prompt_bar(bytes: *const u8, len: isize) -> i32;
+    fn corral_native_voice_answer(bytes: *const u8, len: isize) -> i32;
     fn corral_native_stop() -> i32;
 }
 
@@ -136,6 +137,16 @@ pub fn prompt_bar(snapshot: &PromptBarSnapshot) -> Result<(), NativeError> {
     let len = isize::try_from(bytes.len()).map_err(|_| Status::Rejected)?;
     // SAFETY: `bytes` is valid for `len` bytes for the duration of the call; Swift copies them.
     Status::check(unsafe { corral_native_prompt_bar(bytes.as_ptr(), len) })?;
+    Ok(())
+}
+
+/// Answers what push-to-talk heard (ADR-018): dictation for the prompt bar, or what a spoken
+/// command did. Main thread only.
+pub fn voice_answer(answer: &VoiceAnswer) -> Result<(), NativeError> {
+    let bytes = answer.to_bytes()?;
+    let len = isize::try_from(bytes.len()).map_err(|_| Status::Rejected)?;
+    // SAFETY: `bytes` is valid for `len` bytes for the duration of the call; Swift copies them.
+    Status::check(unsafe { corral_native_voice_answer(bytes.as_ptr(), len) })?;
     Ok(())
 }
 

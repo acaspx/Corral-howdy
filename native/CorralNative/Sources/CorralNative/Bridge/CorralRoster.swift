@@ -244,6 +244,8 @@ public enum CorralIntentWire {
             body = Body(kind: "promptBarEdited", seq: seq, text: text, cursor: cursor, selection: selection)
         case .promptBarSend(let seq, let text, let selection, let all):
             body = Body(kind: "promptBarSend", seq: seq, text: text, selection: selection, all: all)
+        case .voiceHeard(let text):
+            body = Body(kind: "voiceHeard", text: text)
         }
         // Encoding plain strings can't fail in practice; if it ever does, the tap is dropped
         // rather than sending Rust something malformed.

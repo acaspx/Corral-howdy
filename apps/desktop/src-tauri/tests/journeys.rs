@@ -392,7 +392,8 @@ impl Core {
             | Intent::ShowLinked { .. }
             | Intent::HideLinked(_)
             | Intent::OpenLinked(_)
-            | Intent::ApproveWithTouchId { .. }) => panic!("not in a journey yet: {other:?}"),
+            | Intent::ApproveWithTouchId { .. }
+            | Intent::VoiceHeard(_)) => panic!("not in a journey yet: {other:?}"),
             Intent::OpenTrace(agent) => {
                 // The app's `open_trace`: the run the card follows goes to the trace viewer,
                 // which takes it when the main window comes forward.
