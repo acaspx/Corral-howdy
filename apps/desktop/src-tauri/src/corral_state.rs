@@ -11,7 +11,7 @@ use crate::agent_names::AgentNames;
 use crate::bridge::{PromptBarSnapshot, RosterSnapshot};
 use crate::corral_order::{CorralOrder, CorralSettingsView};
 use crate::prompt_bar_feed;
-use corral_adapters::catalog::{agents_for, corral_agents};
+use corral_adapters::catalog::{CliAgent, agents_for, cli_agents_for, corral_agents};
 use corral_adapters::linked::LinkedSettings;
 use corral_core::checkpoint_note::{NoteDesk, Notice};
 use corral_core::corral_view::{AgentCard, CorralTracker, DropState};
@@ -47,12 +47,30 @@ pub fn corral_for(
     linked: &LinkedSettings,
     names: &AgentNames,
 ) -> CorralAgents {
+    corral_with(connected, linked, names, &[])
+}
+
+/// The same, with the CLI agents the user `added`, each while its key is connected
+/// (TP-ACP-16). They take tasks, and come after the providers' agents and before the linked apps.
+pub fn corral_with(
+    connected: &[Provider],
+    linked: &LinkedSettings,
+    names: &AgentNames,
+    added: &[CliAgent],
+) -> CorralAgents {
+    let cli = cli_agents_for(connected, added);
+    let mut runnable: Vec<AgentId> = agents_for(connected)
+        .into_iter()
+        .map(|card| card.id)
+        .collect();
+    runnable.extend(cli.iter().map(|card| card.id.clone()));
+    let mut cards = agents_for(connected);
+    cards.extend(cli);
+    let linked_cards = corral_agents(&[], linked);
+    cards.extend(linked_cards);
     CorralAgents {
-        runnable: agents_for(connected)
-            .into_iter()
-            .map(|card| card.id)
-            .collect(),
-        cards: names.rename(corral_agents(connected, linked)),
+        runnable,
+        cards: names.rename(cards),
     }
 }
 

@@ -8,12 +8,16 @@ use corral_adapters::acp::sha256_file;
 use corral_adapters::catalog::CliAgent;
 use corral_adapters::linked::LinkedSettings;
 use corral_desktop_lib::agent_names::AgentNames;
+use corral_desktop_lib::agent_policies::AgentPolicies;
 use corral_desktop_lib::claude_code::{
-    ADAPTER, ClaudeCodeSetup, GAPS, INSTALL, bin_dir, found_in, launch, status,
+    ADAPTER, ClaudeCodeRuns, ClaudeCodeSetup, GAPS, INSTALL, bin_dir, found_in, launch, status,
 };
 use corral_desktop_lib::corral_state::corral_with;
+use corral_secrets::MemoryStore;
 use corral_secrets::Provider;
+use corral_tools::CheckpointDesk;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 fn scratch() -> PathBuf {
@@ -174,4 +178,38 @@ fn tp_acp_16_claude_code_joins_the_corral_when_added_with_the_anthropic_key() {
     let claude_code = CliAgent::ClaudeCode.agent_card().id;
     assert!(no_key.cards.iter().all(|c| c.id != claude_code));
     assert!(!no_key.runnable.contains(&claude_code));
+}
+
+fn runs(dir: &Path, setup: Arc<ClaudeCodeSetup>) -> ClaudeCodeRuns {
+    ClaudeCodeRuns::new(
+        setup,
+        Arc::new(MemoryStore::default()),
+        AgentPolicies::new(dir.join("policies")),
+        Arc::new(CheckpointDesk::default()),
+        dir.join("home"),
+        dir.join("data"),
+    )
+}
+
+#[test]
+fn tp_acp_16_a_task_for_claude_code_before_its_added_says_to_add_it() {
+    let dir = scratch();
+    let setup = Arc::new(ClaudeCodeSetup::open(dir.join("claude-code.json")));
+    let Err(message) = runs(&dir, setup).driver() else {
+        panic!("no driver without an adapter");
+    };
+    assert!(message.contains("Add it in Settings"), "{message}");
+}
+
+#[test]
+fn tp_acp_16_each_run_gets_its_folder_ready() {
+    let dir = scratch();
+    let link = installed(&dir);
+    let setup = Arc::new(ClaudeCodeSetup::open(dir.join("claude-code.json")));
+    setup.add(&link).expect("added");
+    assert!(runs(&dir, Arc::clone(&setup)).driver().is_ok());
+    assert!(
+        dir.join("home/Corral/Claude Code").is_dir(),
+        "it starts in its folder, so the folder is made first"
+    );
 }

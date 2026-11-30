@@ -26,6 +26,7 @@ pub mod agent_settings;
 pub mod agent_tools;
 pub mod bindings;
 pub mod chatgpt_signin;
+pub mod claude_code;
 pub mod corral_order;
 pub mod corral_settings;
 #[cfg(feature = "e2e")]
@@ -151,6 +152,9 @@ pub fn run() {
             chatgpt_signin::chatgpt_sign_out,
             chatgpt_signin::chatgpt_welcomed,
             chatgpt_signin::open_manage_usage,
+            claude_code::claude_code_status,
+            claude_code::add_claude_code,
+            claude_code::remove_claude_code,
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, MENU_SHOW, "Show Corral", true, None::<&str>)?;
@@ -217,6 +221,13 @@ pub fn run() {
                 chatgpt_signin::SignInFiles::new(data.join("chatgpt")),
                 std::sync::Arc::new(chatgpt_signin::SystemBrowser),
             )));
+
+            // Claude Code, if the user added its adapter (ADR-017, TP-ACP-16).
+            let claude_code = claude_code::ClaudeCodeSetup::open(data.join("claude-code.json"));
+            if let Some(problem) = claude_code.problem() {
+                eprintln!("corral: {problem}; Claude Code isn't added this time");
+            }
+            app.manage(std::sync::Arc::new(claude_code));
 
             // The corral, wired to the core: Grok's drop deploys through the supervisor, and every
             // logged event updates the drops and their cards (SK-6).
