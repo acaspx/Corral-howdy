@@ -322,3 +322,16 @@ async fn tp_mcp_36_a_changed_program_keeps_the_server_from_starting() {
     assert!(why.contains("changed"), "{why}");
     assert!(!why.contains("made-up-notes-token"));
 }
+
+// ---- TP-MCP-37: quitting -----------------------------------------------------------------
+
+#[tokio::test]
+async fn tp_mcp_37_killing_every_server_leaves_no_tools() {
+    let (hub, _) = hub();
+    let grok = AgentId::from("grok");
+    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search"])]).await;
+    let version = hub.version(&grok);
+    hub.kill_all();
+    assert_eq!(offered(&hub, &grok).0, Vec::<String>::new());
+    assert!(hub.version(&grok) > version, "an agent built afterwards has none");
+}
