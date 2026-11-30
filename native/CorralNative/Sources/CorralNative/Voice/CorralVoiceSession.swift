@@ -36,6 +36,8 @@ public final class CorralVoiceSession: ObservableObject {
     public var onHeard: (String) -> Void = { _ in }
     /// Why push-to-talk couldn't listen.
     public var onProblem: (String) -> Void = { _ in }
+    /// The same, typed, so the bar can offer a way to fix it (TP-VOICE-05).
+    public var onFailure: (CorralSpeechError) -> Void = { _ in }
 
     private let engine: any CorralSpeechEngine
     /// Bumped by each press and each cancel, so a late answer for an earlier one is dropped.
@@ -59,7 +61,7 @@ public final class CorralVoiceSession: ObservableObject {
         } catch {
             phase = .idle
             micInUse = false
-            if turn == mine { onProblem(Self.message(error)) }
+            if turn == mine { failed(error) }
             return
         }
         guard turn == mine else {
@@ -116,8 +118,17 @@ public final class CorralVoiceSession: ObservableObject {
             let words = Self.cleaned(text)
             if !words.isEmpty { onHeard(words) }
         case .failure(let error):
-            onProblem(Self.message(error))
+            failed(error)
         }
+    }
+
+    private func failed(_ error: any Error) {
+        onFailure(Self.typed(error))
+        onProblem(Self.message(error))
+    }
+
+    nonisolated static func typed(_ error: any Error) -> CorralSpeechError {
+        (error as? CorralSpeechError) ?? .failed(error.localizedDescription)
     }
 
     /// One line, without control or bidi characters, trimmed and capped.
@@ -135,7 +146,6 @@ public final class CorralVoiceSession: ObservableObject {
     }
 
     nonisolated static func message(_ error: any Error) -> String {
-        (error as? CorralSpeechError)?.message
-            ?? CorralSpeechError.failed(error.localizedDescription).message
+        typed(error).message
     }
 }

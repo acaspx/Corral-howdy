@@ -53,6 +53,10 @@ final class CorralBridgeModel: ObservableObject {
     @Published var focus = CorralFocusRequest()
     /// Another app holds it, so it does nothing: the menu says so.
     @Published var summonKeyTaken = false
+    /// The shortcut held to talk; the user's choice, remembered across launches.
+    @Published var talkKey = CorralTalkKey.load()
+    /// Another app holds it.
+    @Published var talkKeyTaken = false
 }
 
 struct CorralBridgeRoot: View {
@@ -86,6 +90,9 @@ struct CorralBridgeRoot: View {
             CorralSummonMenu(current: model.summonKey, taken: model.summonKeyTaken) { key in
                 MainActor.assumeIsolated { CorralBridge.setSummonKey(key) }
             }
+            CorralTalkMenu(current: model.talkKey, taken: model.talkKeyTaken) { key in
+                MainActor.assumeIsolated { CorralBridge.setTalkKey(key) }
+            }
             CorralLinkedMenu(model: CorralLinkedMenuModel(links: model.links)) { intent in
                 MainActor.assumeIsolated { CorralBridge.emit(intent) }
             }
@@ -105,6 +112,8 @@ enum CorralBridge {
     static var bar: CorralPromptBarController?
     /// The shortcut that opens it.
     static var hotkey: CorralHotkey?
+    /// The shortcut held to talk (ADR-018).
+    static var talkHotkey: CorralHotkey?
     /// The trace tree above the corral (docs/07 §8.3).
     static var trace: CorralTraceController?
     /// The latest trace tree from Rust.
@@ -160,6 +169,14 @@ enum CorralBridge {
             MainActor.assumeIsolated { CorralBridge.bar?.summon() }
         }
         model.summonKeyTaken = !(hotkey?.register(model.summonKey) ?? true)
+        let talk = CorralHotkey {
+            MainActor.assumeIsolated { CorralBridge.bar?.talkKeyDown() }
+        }
+        talk.onRelease = {
+            MainActor.assumeIsolated { CorralBridge.bar?.talkKeyUp() }
+        }
+        talkHotkey = talk
+        model.talkKeyTaken = !talk.register(model.talkKey)
         place()
         panel.orderFrontRegardless()
         // Displays plugged in, unplugged or rearranged: put the corral back at the bottom centre.
@@ -360,6 +377,13 @@ enum CorralBridge {
         model.summonKeyTaken = !(hotkey?.register(key) ?? true)
     }
 
+    /// The user picked the shortcut held to talk.
+    static func setTalkKey(_ key: CorralTalkKey) {
+        model.talkKey = key
+        key.save()
+        model.talkKeyTaken = !(talkHotkey?.register(key) ?? true)
+    }
+
     static func stop() -> CorralBridgeStatus {
         guard let panel else { return .notStarted }
         cards?.stop()
@@ -368,6 +392,8 @@ enum CorralBridge {
         bar = nil
         hotkey?.stop()
         hotkey = nil
+        talkHotkey?.stop()
+        talkHotkey = nil
         trace?.stop()
         trace = nil
         panel.orderOut(nil)
