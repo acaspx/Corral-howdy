@@ -5,6 +5,7 @@
 //! on one side fails the other's tests. The FFI itself lives in `native.rs`.
 
 use corral_adapters::linked::{DotLook, LinkedApp, LinkedSettings};
+use corral_core::agent_text::is_plain;
 use corral_core::checkpoint_note::{NoteClick, NoteOffer, NoteTrouble, Notice};
 use corral_core::controls::MAX_PROMPT_BYTES;
 use corral_core::corral_view::{CorralView, DropState};
@@ -22,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Must equal `corralNativeABIVersion` in `CorralBridge.swift`.
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 /// Version of the JSON payloads below.
 pub const WIRE_VERSION: u32 = 1;
 /// The corral never shows more than an octagon (docs/07 §3).
@@ -33,6 +34,9 @@ pub const MAX_ID_LEN: usize = 64;
 pub const MAX_INTENT_BYTES: usize = 16 * 1024;
 /// Largest denial note Rust takes from a card; the desk keeps the first 1,000 characters.
 pub const MAX_NOTE_BYTES: usize = 4 * 1024;
+/// The most push-to-talk hands on from one press: Swift's `CorralVoiceSession.maxWords`
+/// characters, four bytes each at most.
+pub const MAX_VOICE_BYTES: usize = 4 * 2_000;
 /// The longest key an edit may name: a field's key is at most `FIELD_KEY_MAX_CHARS` characters,
 /// four bytes each at most.
 pub const MAX_EDIT_KEY_BYTES: usize = 4 * FIELD_KEY_MAX_CHARS;
@@ -803,6 +807,47 @@ impl PromptBarSnapshot {
     }
 }
 
+/// What Rust makes of what push-to-talk heard (`voice-answer-v1.json`,
+/// `voice-answer-dictation-v1.json`, `corral_native_voice_answer`; ADR-018). The core decides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoiceOutcome {
+    /// Not a command: the words for the prompt bar, unsent.
+    Dictation(String),
+    /// A command did something: the bar's line says what.
+    Note(String),
+    /// Nothing happened: the bar's line says why.
+    Refused(String),
+}
+
+/// The answer Swift gets for [`Intent::VoiceHeard`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VoiceAnswer {
+    v: u32,
+    kind: &'static str,
+    text: String,
+}
+
+impl VoiceAnswer {
+    /// The answer for `outcome`.
+    pub fn new(outcome: VoiceOutcome) -> Self {
+        let (kind, text) = match outcome {
+            VoiceOutcome::Dictation(text) => ("dictation", text),
+            VoiceOutcome::Note(text) => ("note", text),
+            VoiceOutcome::Refused(text) => ("refused", text),
+        };
+        Self {
+            v: WIRE_VERSION,
+            kind,
+            text,
+        }
+    }
+
+    /// The JSON bytes passed to `corral_native_voice_answer`.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, BridgeError> {
+        serde_json::to_vec(self).map_err(BridgeError::Encode)
+    }
+}
+
 /// What the user did in the corral, as reported by Swift. Typed, never a raw string (TP-BRIDGE-02).
 /// Swift only reports; Rust decides what happens (AGENTS.md rule 3).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -923,6 +968,9 @@ pub enum Intent {
         /// Return, or Deploy all.
         how: How,
     },
+    /// What push-to-talk heard, as one line of plain text (ADR-018). The core decides whether
+    /// it's a command or dictation for the prompt bar.
+    VoiceHeard(String),
 }
 
 /// How a card's Approve was pressed.
@@ -1080,6 +1128,9 @@ enum IntentWire {
         selection: Vec<String>,
         all: bool,
     },
+    VoiceHeard {
+        text: String,
+    },
 }
 
 /// Why something crossing the bridge was refused.
@@ -1118,6 +1169,9 @@ pub enum BridgeError {
         "an edit must change 1 to {EDIT_MAX_FIELDS} fields, each with a key of at most {MAX_EDIT_KEY_BYTES} bytes"
     )]
     BadEdit,
+    /// What was heard is empty, over [`MAX_VOICE_BYTES`], more than one line, or not plain text.
+    #[error("what was heard must be one line of plain text, at most {MAX_VOICE_BYTES} bytes")]
+    BadVoice,
     /// A roster that couldn't be encoded.
     #[error("roster encode failed: {0}")]
     Encode(serde_json::Error),
@@ -1244,6 +1298,16 @@ pub fn decode_intent(bytes: &[u8]) -> Result<Intent, BridgeError> {
                 checkpoint: CheckpointId::from(ident(checkpoint)?),
                 note,
             })
+        }
+        IntentWire::VoiceHeard { text } => {
+            if text.trim().is_empty()
+                || text.len() > MAX_VOICE_BYTES
+                || text.contains('\n')
+                || !is_plain(&text)
+            {
+                return Err(BridgeError::BadVoice);
+            }
+            Ok(Intent::VoiceHeard(text))
         }
         IntentWire::ApproveWithTouchId { id, checkpoint } => Ok(Intent::ApproveWithTouchId {
             agent: agent_id(id)?,
@@ -3261,6 +3325,84 @@ mod pause_tests {
         assert_eq!(
             decode_intent(RESUME.as_bytes()).expect("resume"),
             Intent::Resume(AgentId::from("scout"))
+        );
+    }
+}
+
+// M6 item 3 (TP-VOICE-01, 02; ADR-018): what push-to-talk heard reaches Rust as untrusted text,
+// and Rust answers with dictation for the bar or what a command did.
+#[cfg(test)]
+mod voice_tests {
+    use super::*;
+    use serde_json::Value;
+
+    const HEARD: &str =
+        include_str!("../../../../native/CorralNative/Fixtures/bridge/intent-voice-heard-v1.json");
+    const NOTE: &str =
+        include_str!("../../../../native/CorralNative/Fixtures/bridge/voice-answer-v1.json");
+    const DICTATION: &str = include_str!(
+        "../../../../native/CorralNative/Fixtures/bridge/voice-answer-dictation-v1.json"
+    );
+
+    fn heard(text: &str) -> Result<Intent, BridgeError> {
+        let body = format!(
+            r#"{{"v":1,"intent":{{"kind":"voiceHeard","text":{}}}}}"#,
+            serde_json::to_string(text).expect("text")
+        );
+        decode_intent(body.as_bytes())
+    }
+
+    fn json(bytes: &[u8]) -> Value {
+        serde_json::from_slice(bytes).expect("json")
+    }
+
+    #[test]
+    fn tp_voice_01_what_was_heard_arrives_typed_as_the_fixture_shows() {
+        assert_eq!(
+            decode_intent(HEARD.as_bytes()).expect("voiceHeard"),
+            Intent::VoiceHeard("ask Grok to plan the trip".to_owned())
+        );
+    }
+
+    #[test]
+    fn tp_voice_01_what_was_heard_is_bounded_plain_text() {
+        let longest = "a".repeat(MAX_VOICE_BYTES);
+        assert_eq!(
+            heard(&longest).expect("at the limit"),
+            Intent::VoiceHeard(longest.clone())
+        );
+        for bad in [
+            String::new(),
+            "   ".to_owned(),
+            format!("{longest}a"),
+            "stop\nScout".to_owned(),
+            "stop Scout\u{202E}".to_owned(),
+        ] {
+            assert!(heard(&bad).is_err(), "{bad:?}");
+        }
+        assert!(
+            decode_intent(br#"{"v":1,"intent":{"kind":"voiceHeard","text":"go","id":"grok"}}"#)
+                .is_err(),
+            "no other fields"
+        );
+    }
+
+    #[test]
+    fn tp_voice_01_the_answer_encodes_as_the_fixtures_swift_decodes() {
+        let note = VoiceAnswer::new(VoiceOutcome::Note("Sent to Grok.".to_owned()));
+        assert_eq!(json(&note.to_bytes().expect("note")), json(NOTE.as_bytes()));
+        let dictation =
+            VoiceAnswer::new(VoiceOutcome::Dictation("summarize the README".to_owned()));
+        assert_eq!(
+            json(&dictation.to_bytes().expect("dictation")),
+            json(DICTATION.as_bytes())
+        );
+        let refused = VoiceAnswer::new(VoiceOutcome::Refused(
+            "Grok isn't waiting on you.".to_owned(),
+        ));
+        assert_eq!(
+            json(&refused.to_bytes().expect("refused")),
+            serde_json::json!({"v": 1, "kind": "refused", "text": "Grok isn't waiting on you."})
         );
     }
 }

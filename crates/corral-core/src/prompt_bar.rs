@@ -115,7 +115,7 @@ fn find<'a>(agents: &'a [BarAgent], id: &AgentId) -> Option<&'a BarAgent> {
     agents.iter().find(|a| &a.agent.id == id)
 }
 
-fn name_of(agents: &[BarAgent], id: &AgentId) -> String {
+pub(crate) fn name_of(agents: &[BarAgent], id: &AgentId) -> String {
     find(agents, id).map_or_else(|| id.as_str().to_owned(), |a| a.agent.name.clone())
 }
 
@@ -141,7 +141,7 @@ fn everyone(agents: &[BarAgent]) -> Vec<&BarAgent> {
 }
 
 /// "Grok", "Grok and Claude", "Grok, Claude and GPT".
-fn and_list(names: &[String]) -> String {
+pub(crate) fn and_list(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
@@ -240,7 +240,7 @@ pub fn send(
     selection: &[AgentId],
     agents: &[BarAgent],
     how: How,
-    mut deploy: impl FnMut(&AgentId, &str) -> Result<RunId, ControlError>,
+    deploy: impl FnMut(&AgentId, &str) -> Result<RunId, ControlError>,
 ) -> Result<Sent, String> {
     let prompt = mention::address(text, &addressees(agents)).map_err(|e| e.to_string())?;
     let targets: Vec<AgentId> = if !prompt.agents.is_empty() {
@@ -262,20 +262,31 @@ pub fn send(
     if targets.is_empty() {
         return Err("No agent in the corral is ready for a task.".to_owned());
     }
+    send_to(&targets, &prompt.task, agents, deploy)
+}
 
+/// Sends `task` to `targets` through `deploy`: who got it, and a note naming who didn't and why
+/// when someone didn't. `Err` when no one got it. The bar's send and a spoken task (`voice`) both
+/// come here, so they report alike.
+pub fn send_to(
+    targets: &[AgentId],
+    task: &str,
+    agents: &[BarAgent],
+    mut deploy: impl FnMut(&AgentId, &str) -> Result<RunId, ControlError>,
+) -> Result<Sent, String> {
     let mut sent = Vec::new();
     let mut busy = Vec::new();
     let mut refused = Vec::new();
     for agent in targets {
-        match deploy(&agent, &prompt.task) {
-            Ok(_) => sent.push(agent),
-            Err(ControlError::Busy(_)) => busy.push(name_of(agents, &agent)),
+        match deploy(agent, task) {
+            Ok(_) => sent.push(agent.clone()),
+            Err(ControlError::Busy(_)) => busy.push(name_of(agents, agent)),
             Err(e) => {
                 let mut why = e.to_string();
                 if !why.ends_with('.') {
                     why.push('.');
                 }
-                refused.push(format!("{} couldn't start: {why}", name_of(agents, &agent)));
+                refused.push(format!("{} couldn't start: {why}", name_of(agents, agent)));
             }
         }
     }

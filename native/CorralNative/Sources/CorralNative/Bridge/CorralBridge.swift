@@ -37,7 +37,7 @@ public enum CorralBridgeStatus: Int32, Error, Sendable {
 }
 
 /// Bump when any signature or payload above changes. Rust refuses to start on a mismatch.
-public let corralNativeABIVersion: UInt32 = 3
+public let corralNativeABIVersion: UInt32 = 4
 
 @MainActor
 final class CorralBridgeModel: ObservableObject {
@@ -326,6 +326,17 @@ enum CorralBridge {
         }
     }
 
+    /// Rust's answer to what push-to-talk heard: words for the bar, or what a command did.
+    static func voiceAnswer(_ data: Data) -> CorralBridgeStatus {
+        guard panel != nil else { return .notStarted }
+        guard let answer = CorralVoiceAnswer.decode(data) else {
+            NSLog("CorralNative: voice answer rejected")
+            return .rejected
+        }
+        bar?.voiceAnswered(answer)
+        return .ok
+    }
+
     /// The user picked where the corral sits.
     static func setLevel(_ level: CorralLevel) {
         model.level = level
@@ -457,6 +468,15 @@ public func corral_native_prompt_bar(_ bytes: UnsafePointer<UInt8>?, _ count: In
     switch borrowed(bytes, count, limit: CorralPromptBarSnapshot.maxBytes) {
     case .failure(let status): return status.rawValue
     case .success(let data): return MainActor.assumeIsolated { CorralBridge.setPromptBar(data).rawValue }
+    }
+}
+
+@_cdecl("corral_native_voice_answer")
+public func corral_native_voice_answer(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> Int32 {
+    guard Thread.isMainThread else { return CorralBridgeStatus.notMainThread.rawValue }
+    switch borrowed(bytes, count, limit: CorralVoiceAnswer.maxBytes) {
+    case .failure(let status): return status.rawValue
+    case .success(let data): return MainActor.assumeIsolated { CorralBridge.voiceAnswer(data).rawValue }
     }
 }
 

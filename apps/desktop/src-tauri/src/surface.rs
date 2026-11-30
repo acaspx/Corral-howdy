@@ -32,6 +32,7 @@ use crate::agent_settings::{AgentSettings, messages_config, responses_config, se
 use crate::agent_tools::{allowing_provider_tools, file_tools_under};
 use crate::bridge::{
     AuthOutcome, BridgeError, Intent, NotificationRequest, PromptBarSnapshot, RosterSnapshot,
+    VoiceAnswer, VoiceOutcome,
 };
 use crate::chatgpt_signin::ChatGptSignIn;
 use crate::claude_code::{ClaudeCodeRuns, ClaudeCodeSetup};
@@ -71,6 +72,7 @@ use corral_core::prompt_bar;
 use corral_core::run_card::{EditError, RunCard};
 use corral_core::supervisor::{EventLog, RunDriver, Supervisor, SupervisorConfig, WatchedLog};
 use corral_core::usage_rank::{Deploy, WINDOW_MS};
+use corral_core::voice::{self, Control, Said, VoiceAct, Waiting};
 use corral_policy::{Approval, Scope};
 use corral_secrets::{Provider, SecretStore};
 use corral_store::Store;
@@ -186,14 +188,91 @@ impl Corral {
     /// once, and the policy checks the gesture. A refusal is logged; the card follows the log
     /// either way.
     fn answer(&self, agent: &AgentId, checkpoint: &CheckpointId, answer: Answer) {
-        if !self.feed.waits_on(agent, checkpoint) {
-            eprintln!(
-                "corral: that checkpoint doesn't wait on {agent}'s card, so the answer was dropped"
-            );
-            return;
+        if let Err(why) = self.answered(agent, checkpoint, answer) {
+            eprintln!("corral: the answer on {agent}'s card wasn't taken: {why}");
         }
-        if let Err(e) = self.desk.answer(checkpoint, answer) {
-            eprintln!("corral: the answer on {agent}'s card wasn't taken: {e}");
+    }
+
+    /// [`Corral::answer`], saying why when the answer wasn't taken.
+    fn answered(
+        &self,
+        agent: &AgentId,
+        checkpoint: &CheckpointId,
+        answer: Answer,
+    ) -> Result<(), String> {
+        if !self.feed.waits_on(agent, checkpoint) {
+            return Err("it no longer waits on the card".to_owned());
+        }
+        self.desk
+            .answer(checkpoint, answer)
+            .map_err(|e| e.to_string())
+    }
+
+    /// What push-to-talk heard (M6 item 3, ADR-018). The core decides whether it's a command or
+    /// dictation; this does what it decided and tells the bar what happened. A spoken approve
+    /// reaches the desk as the voice gesture, which the policy checks again (TP-POL-09).
+    fn hear(&self, heard: &str) {
+        let agents = self.feed.bar_agents();
+        let act = voice::decide(heard, &agents, |agent| self.feed.waiting(agent));
+        let feed = Arc::clone(&self.feed);
+        match act {
+            VoiceAct::Dictate(words) => feed.send_voice(VoiceOutcome::Dictation(words)),
+            VoiceAct::Refused(why) => feed.send_voice(VoiceOutcome::Refused(why)),
+            VoiceAct::Approve { agent, checkpoint } => {
+                let how = Answer::Approve {
+                    how: Approval::Voice,
+                    scope: Scope::Once,
+                };
+                let result = self.answered(&agent, &checkpoint, how);
+                feed.said(voice::said_answer(&agent, true, result, &agents));
+            }
+            VoiceAct::Deny { agent, checkpoint } => {
+                let result = self.answered(&agent, &checkpoint, Answer::Deny { note: None });
+                feed.said(voice::said_answer(&agent, false, result, &agents));
+            }
+            VoiceAct::Task { agents: to, task } => {
+                let Some(controls) = self.controls.clone() else {
+                    feed.send_voice(VoiceOutcome::Refused(prompt_bar_feed::TASKS_OFF.to_owned()));
+                    return;
+                };
+                tauri::async_runtime::spawn(async move {
+                    let sent = prompt_bar::send_to(&to, &task, &agents, |agent, task| {
+                        controls.deploy(agent, task)
+                    });
+                    feed.said(voice::said_task(sent, &agents));
+                });
+            }
+            VoiceAct::Stop(to) => {
+                let Some(controls) = self.controls.clone() else {
+                    feed.send_voice(VoiceOutcome::Refused(prompt_bar_feed::TASKS_OFF.to_owned()));
+                    return;
+                };
+                tauri::async_runtime::spawn(async move {
+                    let mut results = Vec::with_capacity(to.len());
+                    for agent in to {
+                        let result = controls.stop(&agent).await;
+                        results.push((agent, result));
+                    }
+                    feed.said(voice::said_controls(Control::Stop, results, &agents));
+                });
+            }
+            VoiceAct::Pause(to) => {
+                let Some(controls) = self.controls.clone() else {
+                    feed.send_voice(VoiceOutcome::Refused(prompt_bar_feed::TASKS_OFF.to_owned()));
+                    return;
+                };
+                let results = to
+                    .into_iter()
+                    .map(|agent| {
+                        let result = controls.pause(&agent).map(|_| ());
+                        if result.is_ok() {
+                            feed.ask_pause(&agent, true);
+                        }
+                        (agent, result)
+                    })
+                    .collect();
+                feed.said(voice::said_controls(Control::Pause, results, &agents));
+            }
         }
     }
 
@@ -1057,6 +1136,40 @@ impl CorralFeed {
         views.bar_agents(self.clock.now_ms())
     }
 
+    /// The checkpoint `agent`'s card shows, for "approve" and "deny" by voice.
+    fn waiting(&self, agent: &AgentId) -> Option<Waiting> {
+        let Ok(views) = self.views.lock() else {
+            eprintln!("corral: the corral view is poisoned, so voice can't answer a checkpoint");
+            return None;
+        };
+        let shown = views.cards.card(agent, self.clock.now_ms())?.checkpoint?;
+        Some(Waiting {
+            checkpoint: shown.id,
+            risk: shown.risk,
+        })
+    }
+
+    /// Tells the prompt bar what a spoken command did.
+    fn said(&self, said: Said) {
+        self.send_voice(match said {
+            Said::Done(note) => VoiceOutcome::Note(note),
+            Said::Refused(why) => VoiceOutcome::Refused(why),
+        });
+    }
+
+    /// Sends the answer to what push-to-talk heard, on the main thread.
+    fn send_voice(&self, outcome: VoiceOutcome) {
+        let answer = VoiceAnswer::new(outcome);
+        let posted = self.app.run_on_main_thread(move || {
+            if let Err(e) = native::voice_answer(&answer) {
+                eprintln!("corral: couldn't answer what push-to-talk heard: {e}");
+            }
+        });
+        if let Err(e) = posted {
+            eprintln!("corral: couldn't reach the main thread to answer push-to-talk: {e}");
+        }
+    }
+
     /// Shows the prompt bar's answer, on the main thread, with each suggestion's logo.
     fn send_bar(&self, answer: PromptBarSnapshot) {
         let answer = match self.views.lock() {
@@ -1158,6 +1271,7 @@ fn on_intent(slot: &OnceLock<Corral>, result: Result<Intent, BridgeError>) {
                 feed.send_bar(answer);
             });
         }
+        Intent::VoiceHeard(heard) => corral.hear(&heard),
         Intent::StopAll => {
             let Some(controls) = corral.controls.clone() else {
                 eprintln!("corral: tasks are off, so Stop all had nothing to stop");

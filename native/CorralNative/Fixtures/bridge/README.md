@@ -21,6 +21,9 @@ Rust → Swift:
 - `notify-v1.json` (`corral_native_notify`): a checkpoint notification. Rust chooses the buttons
   (high and critical risks get no inline Approve); Swift only draws them.
 - `authenticate-v1.json` (`corral_native_authenticate`): a Touch ID prompt. Rust asks; Swift reports.
+- `voice-answer-v1.json`, `voice-answer-dictation-v1.json` (`corral_native_voice_answer`, ADR-018):
+  Rust's answer to what push-to-talk heard. `dictation` puts the words in the prompt bar, unsent;
+  `note` says what a spoken command did and `refused` why nothing happened, in the bar's line.
 
 Swift → Rust, through the intent callback:
 - `intent-*-v1.json`: what the user did (a tap, a notification button, a Touch ID result). SK-6
@@ -35,5 +38,8 @@ Swift → Rust, through the intent callback:
   text typed. Rust merges them into the agent's arguments and checks them.
   `approveWithTouchId` is a critical checkpoint's Approve: the card asks, Rust has Swift's prompt
   ask macOS, and the result comes back as `authResult`, never from the card.
+  `voiceHeard` is what push-to-talk heard, as one line of plain text. The core decides whether
+  it's a command (stop, pause, a task, approve, deny) or dictation; a spoken approve reaches the
+  policy as the voice gesture.
 
 TP-BRIDGE-01..04, TP-SKEL-03..05, TP-LOGO-09, TP-LINK-03..05, TP-CHK-08, TP-CHK-15..18 and TP-HOVER-06, 08 (docs/04-test-plan.md).

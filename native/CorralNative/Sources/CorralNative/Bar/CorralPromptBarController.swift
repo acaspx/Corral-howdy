@@ -67,11 +67,9 @@ public final class CorralPromptBarController {
         host.sizingOptions = []
         panel.contentView = host
         host.rootView = AnyView(root)
+        // Rust decides what the words do (ADR-018); its answer comes back to `voiceAnswered`.
         voice.onHeard = { [weak self] words in
-            guard let self else { return }
-            self.act(self.model.state.heard(words))
-            self.model.focusRequest += 1
-            self.render()
+            self?.onIntent(.voiceHeard(text: words))
         }
         voice.onProblem = { [weak self] why in
             guard let self else { return }
@@ -124,6 +122,22 @@ public final class CorralPromptBarController {
     /// the bar or clear its text.
     public func received(_ outcome: CorralPromptBarOutcome?) {
         model.state.answered(outcome)
+        render()
+    }
+
+    /// Rust's answer to what push-to-talk heard: dictation goes in the field (opening the bar if
+    /// it's closed), unsent; a command's note or refusal shows in the bar's line.
+    public func voiceAnswered(_ answer: CorralVoiceAnswer) {
+        switch answer {
+        case .dictation(let words):
+            if !model.state.isOpen { onOpen() }
+            act(model.state.heard(words))
+            model.focusRequest += 1
+        case .note(let note):
+            model.state.voiceNote(note)
+        case .refused(let why):
+            model.state.voiceProblem(why)
+        }
         render()
     }
 
