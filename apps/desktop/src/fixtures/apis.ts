@@ -17,6 +17,7 @@ import type {
   RunTrace,
 } from "../bindings";
 import type { ChatGptApi, ChatGptStatus } from "../chatgptApi";
+import type { ClaudeCodeApi, ClaudeCodeStatus } from "../claudeCodeApi";
 import type { CorralSettingsApi } from "../corralSettingsApi";
 import type { KeyApi } from "../keys";
 import type { PolicyApi } from "../policyApi";
@@ -361,6 +362,57 @@ export function planApi(
     signOut: async () => ({ revoked: true, status: planSignedOut }),
     welcomed: async () => planSignedIn,
     manageUsage: async () => {},
+    ...over,
+  };
+}
+
+// ---- Claude Code ----------------------------------------------------------------------------
+
+export const claudeCodeGaps = [
+  "Claude Code reads, searches and lists your files without asking.",
+  "An edit or command you approve is carried out by Claude Code itself, not in Corral's sandbox or terminal.",
+  "Its web searches and fetches are made by Claude Code itself.",
+  "A project's own .claude settings can pre-approve some of its tools.",
+  "Corral can't see what it spends. Set a spend limit on your Anthropic key in the Claude Console.",
+];
+
+export const claudeCodeAdapter = "/opt/homebrew/bin/claude-agent-acp";
+
+/** Claude Code not added, with nothing found. */
+export function claudeCodeStatus(over: Partial<ClaudeCodeStatus> = {}): ClaudeCodeStatus {
+  return {
+    added: null,
+    found: [],
+    keyConnected: true,
+    install: "npm install -g @agentclientprotocol/claude-agent-acp",
+    gaps: claudeCodeGaps,
+    problem: null,
+    ...over,
+  };
+}
+
+/** Claude Code added from Homebrew's folder. */
+export function claudeCodeAdded(over: Partial<ClaudeCodeStatus> = {}): ClaudeCodeStatus {
+  return claudeCodeStatus({
+    added: {
+      program: claudeCodeAdapter,
+      sha256: "3f9a1c0be47d22f8a6c1e5b0d9f47a2c81e6b3d5f0a9c4e7b2d8f1a6c3e5b7d9",
+    },
+    found: [claudeCodeAdapter],
+    ...over,
+  });
+}
+
+/** Claude Code's commands, starting at `status`; adding succeeds as added. */
+export function claudeCodeApi(
+  status: ClaudeCodeStatus = claudeCodeStatus(),
+  over: Partial<ClaudeCodeApi> = {},
+): ClaudeCodeApi {
+  return {
+    status: async () => status,
+    add: async (program) =>
+      claudeCodeAdded({ added: { program, sha256: claudeCodeAdded().added?.sha256 ?? "" } }),
+    remove: async () => claudeCodeStatus({ found: status.found }),
     ...over,
   };
 }
