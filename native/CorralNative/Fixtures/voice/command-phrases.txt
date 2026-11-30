@@ -1,0 +1,30 @@
+stop Grok
+stop Claude
+stop Claude Code
+stop GPT
+stop everyone
+stop Grok and Claude Code
+pause Grok
+pause Claude
+pause Claude Code
+pause Claude and GPT
+pause everyone
+approve Grok
+approve Claude
+approve Claude Code
+approve GPT
+deny Grok
+deny Claude
+deny Claude Code
+deny GPT
+ask Grok to summarize the README
+ask Claude to fix the failing test
+ask Claude Code to run the tests
+ask GPT to draft the release notes
+ask Grok and GPT to review the pull request
+tell Grok to plan the trip to Lisbon
+tell Claude to rename the settings page
+tell Claude Code to update the changelog
+deploy Grok and Claude to compare the two drafts
+deploy GPT to write a short summary of the meeting
+deploy Claude Code to check the build
