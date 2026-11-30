@@ -217,6 +217,7 @@ The run context includes `tainted`, which the core sets the first time a run tak
 | `net.write` | POST/PUT/DELETE, form submits, webhooks | ask (high) |
 | `comms.send` | email, message, post | ask (high) |
 | `money.spend` | purchases, payments | ask (critical, Touch ID) |
+| `mcp.call` | a tool on an MCP server, named `<server>/<tool>` | ask (high); a rule per tool |
 | `provider_tools` | vendor-side tools | decided at deploy |
 | `budget.threshold` | run or month spend crosses soft limit | ask |
 | `unknown` | anything not mapped | **deny** |
@@ -236,7 +237,14 @@ rules = [
 ]
 checkpoint_timeout = "30m"
 on_timeout         = "deny"   # deny | cancel_run
+mcp_tools = [                 # rules for single MCP tools, <server>/<tool>
+  { tool = "notes/search",      decision = "allow" },
+  { tool = "notes/delete_note", decision = "deny"  },
+]
+mcp_trusted = ["notes"]       # MCP servers whose output doesn't taint the run
 ```
+
+**MCP tools** (M5 item 6, TP-MCP-01..07; decided 2026-11-30): an MCP server describes its own tools, "read-only" hints included, and none of that is trusted. A call to an MCP tool is the class `mcp.call`, high risk, with the tool's `<server>/<tool>` name as its destination. It asks until the agent's profile gives that tool its own rule (`mcp_tools`); a tool's own rule beats the class rule, and both stay under the `mcp.call` ceiling. "Allow for the rest of this run" covers the one tool. A server's hints may be shown as a suggestion, never applied. What an MCP server returns taints the run unless the profile trusts that server (`mcp_trusted`), and since an MCP server can send data anywhere, `mcp.call` counts as a way out: on a tainted run a granted call asks again (T28). Names are plain ASCII: a server is 1 to 64 of `a-z`, `0-9`, `-` and `_`; a tool is 1 to 128 of letters, digits, `_`, `-` and `.`.
 
 **The agent editor** (M4 item 6, TP-AED-05..09) is the main window's Agents section: for each agent, its name (its folder follows), its model from the priced table, its own monthly cap with the default and the most, what it spent this month, and the provider tools it can be given. `AgentEditor::save` checks the whole form before writing anything: the name rules, the name not another agent's, the name's folder not already there unless it's the agent's own (so an agent never starts in another agent's old files; without a home folder to check, a rename is refused), the model offered for that agent, and the cap at most the all-agents cap. A refused save changes nothing. A saved one is one write to the agent's settings file, then applies without a restart: the cap goes into the running ledger, the name into `AgentNames` and onto the agent's card (the corral refreshes), and the agent's version goes up, so its driver (`Rebuilt`, on the sum of its policy and settings versions) is built with the new model and folder for its next task.
 

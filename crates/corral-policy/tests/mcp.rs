@@ -70,7 +70,10 @@ fn tp_mcp_02_a_tool_s_own_rule_decides_that_tool_only() {
         p.decide(&call("notes/delete_note"), &run),
         Decision::Deny { .. }
     ));
-    assert!(is_ask(&p.decide(&call("notes/create_note"), &run), Risk::High));
+    assert!(is_ask(
+        &p.decide(&call("notes/create_note"), &run),
+        Risk::High
+    ));
     assert!(
         is_ask(&p.decide(&call("calendar/search"), &run), Risk::High),
         "another server's tool of the same name is another tool"
@@ -95,7 +98,10 @@ fn tp_mcp_02_a_tool_s_rule_beats_the_class_rule_and_the_ceiling_caps_both() {
         p.profile().clone(),
         Ceilings::default().cap(ActionClass::McpCall, Rule::Ask),
     );
-    assert!(is_ask(&capped.decide(&call("notes/search"), &run), Risk::High));
+    assert!(is_ask(
+        &capped.decide(&call("notes/search"), &run),
+        Risk::High
+    ));
 }
 
 #[test]
@@ -146,7 +152,12 @@ fn tp_mcp_03_tool_rules_and_trusted_servers_are_read_strictly() {
         r#"mcp_trusted = ["notes", "notes"]"#,
     ] {
         assert!(
-            matches!(Profile::from_toml(bad), Err(PolicyError::Parse(_) | PolicyError::BadMcpName(_) | PolicyError::DuplicateMcp(_))),
+            matches!(
+                Profile::from_toml(bad),
+                Err(PolicyError::Parse(_)
+                    | PolicyError::BadMcpName(_)
+                    | PolicyError::DuplicateMcp(_))
+            ),
             "{bad}"
         );
     }
@@ -180,7 +191,9 @@ fn tp_mcp_04_a_tool_s_rule_is_set_and_cleared_under_the_ceiling() {
         allowed.decide(&call("notes/search"), &RunGrants::default()),
         Decision::Allow
     );
-    let cleared = allowed.with_mcp_rule("notes/search", None).expect("cleared");
+    let cleared = allowed
+        .with_mcp_rule("notes/search", None)
+        .expect("cleared");
     assert_eq!(cleared.mcp_rule("notes/search"), None);
     assert!(matches!(
         p.with_mcp_rule("search", Some(Rule::Allow)),
@@ -192,7 +205,10 @@ fn tp_mcp_04_a_tool_s_rule_is_set_and_cleared_under_the_ceiling() {
     );
     assert!(matches!(
         capped.with_mcp_rule("notes/search", Some(Rule::Allow)),
-        Err(PolicyError::AboveCeiling { class: ActionClass::McpCall, ceiling: Rule::Ask })
+        Err(PolicyError::AboveCeiling {
+            class: ActionClass::McpCall,
+            ceiling: Rule::Ask
+        })
     ));
 }
 
@@ -204,8 +220,14 @@ fn tp_mcp_05_allow_for_run_covers_that_tool_only() {
     let mut run = RunGrants::default();
     run.allow_for_run(&call("notes/search"));
     assert_eq!(p.decide(&call("notes/search"), &run), Decision::Allow);
-    assert!(is_ask(&p.decide(&call("notes/create_note"), &run), Risk::High));
-    assert!(is_ask(&p.decide(&call("calendar/search"), &run), Risk::High));
+    assert!(is_ask(
+        &p.decide(&call("notes/create_note"), &run),
+        Risk::High
+    ));
+    assert!(is_ask(
+        &p.decide(&call("calendar/search"), &run),
+        Risk::High
+    ));
 }
 
 // ---- TP-MCP-06: MCP output is untrusted unless the server is ----------------------------
@@ -220,8 +242,17 @@ fn tp_mcp_06_an_mcp_server_s_output_taints_the_run_unless_the_profile_trusts_it(
         .with_mcp_trusted("calendar", true)
         .expect("trusted");
     assert!(!trusted.mcp_taints("calendar"));
-    assert!(trusted.with_mcp_trusted("calendar", false).expect("untrusted").mcp_taints("calendar"));
-    assert!(Policy::new(Profile::default()).with_mcp_trusted("Cal endar", true).is_err());
+    assert!(
+        trusted
+            .with_mcp_trusted("calendar", false)
+            .expect("untrusted")
+            .mcp_taints("calendar")
+    );
+    assert!(
+        Policy::new(Profile::default())
+            .with_mcp_trusted("Cal endar", true)
+            .is_err()
+    );
 }
 
 #[test]
@@ -231,7 +262,10 @@ fn tp_mcp_06_on_a_tainted_run_a_granted_mcp_call_asks_again() {
     run.allow_for_run(&call("notes/search"));
     run.taint("mcp: calendar");
     let d = p.decide(&call("notes/search"), &run);
-    assert!(is_ask(&d, Risk::High), "an MCP server can send data out (T28): {d:?}");
+    assert!(
+        is_ask(&d, Risk::High),
+        "an MCP server can send data out (T28): {d:?}"
+    );
 }
 
 // ---- TP-MCP-07: the server's hints decide nothing ---------------------------------------
@@ -242,5 +276,8 @@ fn tp_mcp_07_only_the_profile_decides_an_mcp_call() {
     // the tool's name, never what the server says about it.
     let p = Policy::new(Profile::default());
     let read_only = Action::new(ActionClass::McpCall, "mcp").to("notes/read_only_search");
-    assert!(is_ask(&p.decide(&read_only, &RunGrants::default()), Risk::High));
+    assert!(is_ask(
+        &p.decide(&read_only, &RunGrants::default()),
+        Risk::High
+    ));
 }

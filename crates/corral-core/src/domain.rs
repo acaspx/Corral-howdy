@@ -42,6 +42,10 @@ pub enum ActionClass {
     /// Spend crosses a soft limit.
     #[serde(rename = "budget.threshold")]
     BudgetThreshold,
+    /// A call to a tool on an MCP server, named `<server>/<tool>`. The server's own description
+    /// of the tool is untrusted, so only the agent's profile decides it.
+    #[serde(rename = "mcp.call")]
+    McpCall,
     /// Anything an adapter can't map. Always denied.
     #[serde(rename = "unknown")]
     Unknown,

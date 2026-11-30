@@ -237,7 +237,7 @@ mod editor {
         let classes: Vec<&str> = g.classes.iter().map(|c| c.class.as_str()).collect();
         assert_eq!(classes.first(), Some(&"read.local"));
         assert_eq!(classes.last(), Some(&"unknown"));
-        assert_eq!(classes.len(), 13);
+        assert_eq!(classes.len(), 14);
         let write = g
             .classes
             .iter()
