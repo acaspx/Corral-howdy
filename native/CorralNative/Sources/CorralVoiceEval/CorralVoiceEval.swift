@@ -1,11 +1,12 @@
 // CorralVoiceEval.swift
-// The voice eval (M6's exit: word error rate ≤ 5% on the command phrase set; ADR-018). Speaks
+// The voice eval (M6's exit: word error rate ≤ 5% on the command phrase set; ADR-018), run on a
+// real Mac with Support/voice-eval.sh: the engine doesn't run on a virtual machine. Speaks
 // each phrase in Fixtures/voice/command-phrases.txt into a file with macOS's `say`, transcribes it
 // with Apple's on-device engine (the one push-to-talk uses), and scores the words. Prints every
 // phrase it missed and the rate, adds them to the GitHub job summary when there is one, and exits
 // non-zero over 5% or when anything fails: a check that can't run fails.
 //
-//     CorralVoiceEval Fixtures/voice/command-phrases.txt
+//     Support/voice-eval.sh
 
 import CorralNative
 import Foundation
@@ -42,6 +43,9 @@ struct CorralVoiceEval {
         print("Speech: \(language.identifier), bundle \(Bundle.main.bundleIdentifier ?? "none")")
         let before = await AssetInventory.status(forModules: [transcriber])
         print("Speech: model \(before)")
+        if before == .unsupported {
+            throw Failure("Apple's speech engine doesn't run on this Mac. It needs a real Mac, not a virtual machine such as a hosted CI runner.")
+        }
         let reserved = await AssetInventory.reservedLocales.map(\.identifier)
         print("Speech: reserved \(reserved) of \(AssetInventory.maximumReservedLocales)")
         let reserving = try await AssetInventory.reserve(locale: language)

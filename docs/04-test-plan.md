@@ -440,8 +440,8 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-SHELL-05** Logging out or shutting down is never blocked by Corral
 - **TP-SHELL-06** Clicking the Dock icon (Reopen) shows the hidden main window
 
-### Voice eval (nightly)
-`.github/workflows/voice-eval.yml` builds `CorralVoiceEval` and runs it on the command phrase set every night, on demand, and on a pull request that changes the speech engine, the phrases or the workflow. It fails over 5% word error rate, or when it can't run, and lists every phrase it misheard in the job summary. It doesn't block a merge. A synthetic voice stands in for people: it shows whether the engine hears Corral's command words and agent names, not how it copes with accents or noise.
+### Voice eval (on a real Mac)
+`native/CorralNative/Support/voice-eval.sh` builds `CorralVoiceEval` and runs it on the command phrase set. It fails over 5% word error rate, or when it can't run, and lists every phrase it misheard. It runs on a real Mac only: Apple's on-device speech engine reports itself unsupported on a virtual machine, so GitHub's hosted macOS runners can't run it (found 2026-11-30, PR #175). Run it after a change to the speech engine or the phrases, and record the rate in the build plan. A synthetic voice stands in for people: it shows whether the engine hears Corral's command words and agent names, not how it copes with accents or noise.
 
 ### Live provider smoke (nightly)
 `.github/workflows/live-smoke.yml` runs `cargo run -p corral-adapters --example live_smoke` every night in the `live-smoke` environment. What decides pass or fail is `corral_adapters::smoke`, tested offline in `crates/corral-adapters/tests/live_smoke.rs`:
