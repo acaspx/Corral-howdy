@@ -488,9 +488,9 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 
 ### Voice
 - **TP-VOICE-01** Push-to-talk start/stop; transcript lands in the prompt bar unsent
-- **TP-VOICE-02** Command grammar: deploy / prompt / pause / stop
+- **TP-VOICE-02** Command grammar: deploy / prompt / pause / stop. In the core (`crates/corral-core/tests/voice.rs`): a verb at the start, then agents the corral knows (any case, with or without spaces, or ID; joined by commas, `and`, `&`; `everyone`): stop, pause, ask/tell/deploy … to a task, approve and deny one agent; anything else, or an unknown name, is dictation for the prompt bar
 - **TP-VOICE-03** Microphone indicator shown whenever audio is captured
-- **TP-VOICE-04** A voice "approve" on a high or critical checkpoint is rejected and explained
+- **TP-VOICE-04** A voice "approve" on a high or critical checkpoint is rejected and explained. The policy refuses the voice gesture (TP-POL-09); `corral_core::voice::voice_cant_approve` says what to do instead (click Approve; Touch ID for critical)
 
 ### Sync (v1.1)
 - **TP-SYNC-01..05** Server sees ciphertext only; keys never leave the device; two-device replay converges; definition conflicts surfaced

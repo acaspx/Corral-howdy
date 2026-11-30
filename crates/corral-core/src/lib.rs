@@ -23,3 +23,4 @@ pub mod supervisor;
 pub mod trace_tree;
 pub mod trace_view;
 pub mod usage_rank;
+pub mod voice;
