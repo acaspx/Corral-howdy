@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "intent": {
+    "kind": "voiceHeard",
+    "text": "ask Grok to plan the trip"
+  }
+}

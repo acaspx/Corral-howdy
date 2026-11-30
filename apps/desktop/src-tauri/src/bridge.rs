@@ -3264,3 +3264,78 @@ mod pause_tests {
         );
     }
 }
+
+// M6 item 3 (TP-VOICE-01, 02; ADR-018): what push-to-talk heard reaches Rust as untrusted text,
+// and Rust answers with dictation for the bar or what a command did.
+#[cfg(test)]
+mod voice_tests {
+    use super::*;
+    use serde_json::Value;
+
+    const HEARD: &str =
+        include_str!("../../../../native/CorralNative/Fixtures/bridge/intent-voice-heard-v1.json");
+    const NOTE: &str =
+        include_str!("../../../../native/CorralNative/Fixtures/bridge/voice-answer-v1.json");
+    const DICTATION: &str = include_str!(
+        "../../../../native/CorralNative/Fixtures/bridge/voice-answer-dictation-v1.json"
+    );
+
+    fn heard(text: &str) -> Result<Intent, BridgeError> {
+        let body = format!(
+            r#"{{"v":1,"intent":{{"kind":"voiceHeard","text":{}}}}}"#,
+            serde_json::to_string(text).expect("text")
+        );
+        decode_intent(body.as_bytes())
+    }
+
+    fn json(bytes: &[u8]) -> Value {
+        serde_json::from_slice(bytes).expect("json")
+    }
+
+    #[test]
+    fn tp_voice_01_what_was_heard_arrives_typed_as_the_fixture_shows() {
+        assert_eq!(
+            decode_intent(HEARD.as_bytes()).expect("voiceHeard"),
+            Intent::VoiceHeard("ask Grok to plan the trip".to_owned())
+        );
+    }
+
+    #[test]
+    fn tp_voice_01_what_was_heard_is_bounded_plain_text() {
+        let longest = "a".repeat(MAX_VOICE_BYTES);
+        assert_eq!(
+            heard(&longest).expect("at the limit"),
+            Intent::VoiceHeard(longest.clone())
+        );
+        for bad in [
+            String::new(),
+            "   ".to_owned(),
+            format!("{longest}a"),
+            "stop\nScout".to_owned(),
+            "stop Scout\u{202E}".to_owned(),
+        ] {
+            assert!(heard(&bad).is_err(), "{bad:?}");
+        }
+        assert!(
+            decode_intent(br#"{"v":1,"intent":{"kind":"voiceHeard","text":"go","id":"grok"}}"#)
+                .is_err(),
+            "no other fields"
+        );
+    }
+
+    #[test]
+    fn tp_voice_01_the_answer_encodes_as_the_fixtures_swift_decodes() {
+        let note = VoiceAnswer::new(VoiceOutcome::Note("Sent to Grok.".to_owned()));
+        assert_eq!(json(&note.to_bytes().expect("note")), json(NOTE.as_bytes()));
+        let dictation = VoiceAnswer::new(VoiceOutcome::Dictation("summarize the README".to_owned()));
+        assert_eq!(
+            json(&dictation.to_bytes().expect("dictation")),
+            json(DICTATION.as_bytes())
+        );
+        let refused = VoiceAnswer::new(VoiceOutcome::Refused("Grok isn't waiting on you.".to_owned()));
+        assert_eq!(
+            json(&refused.to_bytes().expect("refused")),
+            serde_json::json!({"v": 1, "kind": "refused", "text": "Grok isn't waiting on you."})
+        );
+    }
+}
