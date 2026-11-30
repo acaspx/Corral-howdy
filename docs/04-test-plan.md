@@ -271,6 +271,13 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-15** A line that isn't JSON-RPC, or one over 4 MB, ends the session, and every waiting call learns why
 - **TP-MCP-16** A call with no answer times out (60 s by default), and the server is told it's cancelled
 - **TP-MCP-17** A server starts only by absolute path while its SHA-256 is the recorded one, in its own process group, with `PATH`, `HOME` and the other variables a program needs, plus the secrets named for it (which win over Corral's); nothing else of Corral's environment gets through, and a secret's value never prints (`mcp_launch.rs`)
+- **TP-MCP-20** A server's tools are registered as `mcp.call` (`mcp:<server>/<tool>`), offered as `mcp_<server>_<tool>` with the server named in the description and the server's schema; a call's destination is its `<server>/<tool>` name whatever the arguments (`crates/corral-tools/tests/mcp_gateway.rs`)
+- **TP-MCP-21** Through the gate, each tool runs, asks or is refused by its own rule, and only an allowed call reaches the server
+- **TP-MCP-22** An untrusted server's output taints the run; a trusted server's doesn't
+- **TP-MCP-23** A run offered an untrusted server's tools starts tainted, since their descriptions are already in the model's context (T28); a trusted server's tools, or none, leave it untainted
+- **TP-MCP-24** Arguments that aren't a JSON object never reach the server
+- **TP-MCP-25** A tool's own error reaches the model as the tool failing, with the tool's words
+- **TP-MCP-26** A tool whose wire name would be over 64 characters, or taken by another tool, is left out and said
 - **TP-MAN-01** Unknown keys rejected
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)

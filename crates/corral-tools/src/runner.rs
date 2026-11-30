@@ -85,19 +85,30 @@ pub enum BudgetAnswer {
 }
 
 impl ToolRunner {
-    /// A runner for a new run: a fresh gate, so no grants or taint carry over (TP-POL-04).
+    /// A runner for a new run: a fresh gate, so no grants or taint carry over (TP-POL-04). A run
+    /// offered a tool whose description is untrusted (an untrusted MCP server's) starts tainted,
+    /// since that text is already in the model's context (T28, TP-MCP-23).
     pub fn new(
         policy: Policy,
         gateway: Arc<ToolGateway>,
         desk: Arc<CheckpointDesk>,
         ids: IdSource,
     ) -> Self {
+        let gate = Gate::new(policy);
+        if let Some(source) = gateway.untrusted_offer() {
+            gate.taint(source);
+        }
         Self {
-            gate: Gate::new(policy),
+            gate,
             gateway,
             desk,
             ids,
         }
+    }
+
+    /// The first untrusted source this run read, if any.
+    pub fn tainted_by(&self) -> Option<String> {
+        self.gate.tainted_by()
     }
 
     /// Requests, decides and (if allowed) runs one call to `tool`.

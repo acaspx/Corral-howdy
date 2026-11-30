@@ -107,6 +107,12 @@ pub trait Tool: Send + Sync {
         let _ = args; // Trusted by default; only readers of untrusted content override this.
         None
     }
+    /// For a tool whose very description is untrusted text in the model's context (an untrusted
+    /// MCP server's): where it comes from. A run offered such a tool starts tainted (T28,
+    /// TP-MCP-23).
+    fn untrusted_offer(&self) -> Option<String> {
+        None
+    }
     /// Where this call sends data or acts, as the policy should see it (an address, a domain, a
     /// path). Read from the arguments by the tool, never taken from the model's description.
     fn destination(&self, args: &Value) -> Option<String> {
@@ -232,6 +238,18 @@ impl ToolGateway {
             .collect();
         offered.sort_by(|a, b| a.name.cmp(&b.name));
         offered
+    }
+
+    /// Where the first offered tool with an untrusted description comes from, by name, if any:
+    /// a run with this gateway starts tainted by it (TP-MCP-23).
+    pub fn untrusted_offer(&self) -> Option<String> {
+        let mut names: Vec<&String> = self.tools.keys().collect();
+        names.sort();
+        names.into_iter().find_map(|name| {
+            let tool = self.tools.get(name)?;
+            tool.spec()?;
+            tool.untrusted_offer()
+        })
     }
 
     /// The registered name of the offered tool a model called `wire`, or `None` if the model
