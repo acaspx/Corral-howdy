@@ -5,7 +5,11 @@
 // Build with Xcode / xcodebuild, not bare `swift build`: SwiftPM's command-line driver
 // does not run the Metal toolchain, so the .metallib would be missing.
 
+import Foundation
 import PackageDescription
+
+/// This folder, so the eval's linker flags name its Info.plist wherever the build runs.
+let packageFolder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 
 let package = Package(
     name: "CorralNative",
@@ -23,7 +27,15 @@ let package = Package(
             resources: [.process("Corral/CorralGlass.metal")]
         ),
         .executableTarget(name: "CorralPlayground", dependencies: ["CorralNative"]),
-        .executableTarget(name: "CorralVoiceEval", dependencies: ["CorralNative"]),
+        .executableTarget(
+            name: "CorralVoiceEval",
+            dependencies: ["CorralNative"],
+            // Apple's speech models are reserved per bundle identifier: embed one in the tool.
+            linkerSettings: [.unsafeFlags([
+                "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
+                "-Xlinker", "\(packageFolder)/Support/CorralVoiceEval-Info.plist",
+            ])]
+        ),
         .testTarget(name: "CorralNativeTests", dependencies: ["CorralNative"]),
     ]
 )

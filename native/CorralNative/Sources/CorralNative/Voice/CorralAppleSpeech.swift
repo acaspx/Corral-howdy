@@ -31,9 +31,7 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
             transcriptionOptions: [],
             reportingOptions: [],
             attributeOptions: [])
-        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            try await install.downloadAndInstall()
-        }
+        try await Self.installModel(for: transcriber, in: language)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
         else {
             throw CorralSpeechError.noAudioFormat
@@ -89,6 +87,21 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
         analyzer = nil
     }
 
+    /// Makes sure the system has the speech model for `language`, downloading it the first time.
+    /// The language is reserved for Corral first: the system keeps models per app.
+    private static func installModel(for transcriber: SpeechTranscriber, in language: Locale) async throws {
+        if await AssetInventory.status(forModules: [transcriber]) == .installed { return }
+        if !(await AssetInventory.reservedLocales).contains(language) {
+            // False when Corral already holds the most languages it may; the install below then
+            // says why it can't go on.
+            let reserved = try await AssetInventory.reserve(locale: language)
+            if !reserved { NSLog("CorralNative: couldn't reserve speech for %@", language.identifier) }
+        }
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await install.downloadAndInstall()
+        }
+    }
+
     // MARK: A file (the voice eval)
 
     /// The words in an audio file, from the same engine push-to-talk uses. For the nightly voice
@@ -103,9 +116,7 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
             transcriptionOptions: [],
             reportingOptions: [],
             attributeOptions: [])
-        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            try await install.downloadAndInstall()
-        }
+        try await Self.installModel(for: transcriber, in: language)
         let audio = try AVAudioFile(forReading: url)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let words = Task {

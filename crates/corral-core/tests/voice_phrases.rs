@@ -33,7 +33,11 @@ fn phrases() -> Vec<&'static str> {
 #[test]
 fn the_phrase_set_is_one_command_per_line() {
     let phrases = phrases();
-    assert!(phrases.len() >= 30, "enough phrases to measure 5%: {}", phrases.len());
+    assert!(
+        phrases.len() >= 30,
+        "enough phrases to measure 5%: {}",
+        phrases.len()
+    );
     for phrase in &phrases {
         assert_eq!(phrase.trim(), *phrase, "no padding: {phrase:?}");
         assert!(!phrase.is_empty(), "no blank lines");
