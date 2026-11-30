@@ -73,3 +73,56 @@ fn tp_ipc_05_main_window_capability_lists_only_what_the_ui_uses() {
         "the main window's grant changed"
     );
 }
+
+/// The commands `lib.rs` registers with `generate_handler!`, by name.
+fn registered_commands() -> Vec<String> {
+    let lib = include_str!("../src/lib.rs");
+    let start = lib
+        .find("generate_handler![")
+        .expect("lib.rs registers its commands with generate_handler!");
+    let rest = &lib[start + "generate_handler![".len()..];
+    let end = rest.find(']').expect("the handler list ends");
+    rest[..end]
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| entry.rsplit("::").next().unwrap_or(entry).to_owned())
+        .collect()
+}
+
+/// The commands `build.rs` declares, each of which becomes an `allow-<command>` permission.
+fn declared_commands() -> Vec<String> {
+    let build = include_str!("../build.rs");
+    let start = build
+        .find("const COMMANDS: &[&str] = &[")
+        .expect("build.rs declares COMMANDS");
+    let rest = &build[start..];
+    let end = rest.find("];").expect("the COMMANDS list ends");
+    rest[..end]
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn tp_ipc_05_every_registered_command_is_declared_and_granted() {
+    // A command registered but not declared and granted is refused at run time ("not allowed.
+    // Command not found"), which no unit test of the command itself can see.
+    let mut registered = registered_commands();
+    let mut declared = declared_commands();
+    registered.sort();
+    declared.sort();
+    assert_eq!(
+        registered, declared,
+        "lib.rs's generate_handler! and build.rs's COMMANDS must list the same commands"
+    );
+    for command in &registered {
+        let permission = format!("allow-{}", command.replace('_', "-"));
+        assert!(
+            MAIN_WINDOW_PERMISSIONS.contains(&permission.as_str()),
+            "{command} is registered but the main window isn't granted {permission}"
+        );
+    }
+}
