@@ -26,6 +26,20 @@ pub const KEY_VARS: [(Provider, &str); 2] = [
 /// The task: short, benign, and with an answer that's easy to see.
 pub const SMOKE_PROMPT: &str = "Reply with exactly these four words: Corral is ready now.";
 
+/// The tool-call task (TP-SMOKE-05): the file it reads, through Corral's real `fs.read`.
+pub const TOOL_FILE: &str = "notes.txt";
+
+/// The word in that file, which the answer must contain. Never in [`TOOL_PROMPT`], so the model
+/// has to read the file to know it.
+pub const TOOL_WORD: &str = "kestrel";
+
+/// What the file says.
+pub const TOOL_FILE_TEXT: &str = "The word for tonight's check is kestrel.\n";
+
+/// The tool-call task: short and benign, and it can only be done by calling the tool.
+pub const TOOL_PROMPT: &str =
+    "Read the file notes.txt with your file tool, then reply with only the word it names.";
+
 /// The most one provider's task may spend: 5 cents.
 pub const SMOKE_RUN_CAP_MICRO_USD: u64 = 50_000;
 
@@ -174,6 +188,57 @@ pub fn judge(events: &[Event]) -> Result<Outcome, String> {
         cost_micro_usd: cost,
         answer,
     })
+}
+
+/// Whether a tool-call run did the task (TP-SMOKE-05): everything [`judge`] asks, and it called
+/// `fs.read` exactly once, that call succeeded, the model was asked again after it, and the
+/// answer names [`TOOL_WORD`].
+pub fn judge_tool(events: &[Event]) -> Result<Outcome, String> {
+    let outcome = judge(events)?;
+    let requested: Vec<&str> = events
+        .iter()
+        .filter_map(|e| {
+            if let EventBody::ToolRequested(t) = &e.body {
+                Some(t.tool.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    match requested.as_slice() {
+        ["fs.read"] => {}
+        [] => return Err("the model never called fs.read".into()),
+        [other] => return Err(format!("the model called {other}, not fs.read")),
+        many => {
+            return Err(format!(
+                "the model called tools {} times; it needed fs.read once",
+                many.len()
+            ));
+        }
+    }
+    let succeeded = events
+        .iter()
+        .any(|e| matches!(&e.body, EventBody::ToolResult(r) if r.ok));
+    if !succeeded {
+        return Err("fs.read didn't succeed".into());
+    }
+    let turns = events
+        .iter()
+        .filter(|e| matches!(e.body, EventBody::ModelRequest(_)))
+        .count();
+    if turns < 2 {
+        return Err(format!(
+            "the model was asked {turns} time(s); it needed a second turn with the file"
+        ));
+    }
+    if !outcome
+        .answer
+        .to_lowercase()
+        .contains(&TOOL_WORD.to_lowercase())
+    {
+        return Err(format!("the answer didn't name {TOOL_WORD}"));
+    }
+    Ok(outcome)
 }
 
 /// Whether `body` ends a run.
