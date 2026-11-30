@@ -7,5 +7,11 @@
 	     the user can change it in System Settings > Notifications > Corral. -->
 	<key>NSUserNotificationAlertStyle</key>
 	<string>alert</string>
+	<!-- ADR-018: push-to-talk. macOS shows these when Corral first asks for the microphone.
+	     Audio is transcribed on this Mac and never stored or sent; only the words are used. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Corral listens while you hold the mic button and turns what you say into text in the prompt bar. Audio stays on this Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Corral transcribes what you say on this Mac while you hold the mic button.</string>
 </dict>
 </plist>

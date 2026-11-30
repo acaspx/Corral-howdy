@@ -21,10 +21,14 @@ public final class CorralPromptBarModel: ObservableObject {
 struct CorralPromptBarRoot: View {
     @ObservedObject var model: CorralPromptBarModel
     @ObservedObject var answer: CorralPromptBar
+    @ObservedObject var voice: CorralVoiceSession
+    @GestureState private var holding = false
     var onField: (String, Int) -> Void
     var onKey: (CorralPromptBarState.Key) -> Bool
     var onSend: (Bool) -> Void
     var onTake: (Int) -> Void
+    /// The mic button went down (true) or came up (false).
+    var onTalk: (Bool) -> Void
 
     static let chipFill = Color(red: 0xEA / 255, green: 0xF1 / 255, blue: 0xFE / 255)
     static let chipText = Color(red: 0x3B / 255, green: 0x6F / 255, blue: 0xD8 / 255)
@@ -59,6 +63,7 @@ struct CorralPromptBarRoot: View {
                 onChange: onField,
                 onKey: onKey)
                 .frame(maxWidth: .infinity)
+            micButton
             sendButton(view?.button)
         }
         .padding(.horizontal, 14)
@@ -96,6 +101,27 @@ struct CorralPromptBarRoot: View {
                 .accessibilityLabel(button.label)
                 .fixedSize()
         }
+    }
+
+    /// Push-to-talk (TP-VOICE-01, 03): hold to talk. While the microphone may be capturing it
+    /// fills coral, so you can always see it's listening. VoiceOver presses it once to start and
+    /// again to stop.
+    private var micButton: some View {
+        let listening = voice.micInUse
+        return Image(systemName: listening ? "mic.fill" : "mic")
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(listening ? Color.white : Color.white.opacity(0.85))
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(listening ? CorralCardView.coral : Color.white.opacity(0.12)))
+            .contentShape(Circle())
+            // Held while the pointer is down, wherever it moves; a cancelled gesture lets go too.
+            .gesture(DragGesture(minimumDistance: 0).updating($holding) { _, held, _ in held = true })
+            .onChange(of: holding) { _, now in onTalk(now) }
+            .help(listening ? "Listening. Let go to put the words in the bar." : "Hold to talk")
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(listening ? "Listening" : "Hold to talk")
+            .accessibilityAction { onTalk(!listening) }
     }
 
     // MARK: The error line

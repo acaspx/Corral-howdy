@@ -15,7 +15,8 @@ tests matches or beats Whisper Small in English and runs much faster.
 - **Engine.** Push-to-talk uses `SpeechAnalyzer` and `SpeechTranscriber` in the Swift layer
   (CorralNative). The system manages the model; Corral ships and downloads none, and runs no
   speech model in Rust. Audio stays in memory on the Mac and is never written or sent.
-- **Only text crosses.** The Swift layer captures the microphone while the key is held and
+- **Only text crosses.** The Swift layer captures the microphone while the key (for now, the
+  prompt bar's mic button) is held and
   hands the core the final transcript, as untrusted text (deduped, bounded). It shows the
   microphone indicator whenever audio is captured (TP-VOICE-03).
 - **The core decides.** `corral_core::voice::hear` turns the transcript into a command (stop,

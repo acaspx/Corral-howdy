@@ -1,0 +1,163 @@
+// CorralAppleSpeech.swift
+// Apple's on-device speech engine for push-to-talk (ADR-018): the microphone through
+// AVAudioEngine, converted to the format `SpeechAnalyzer` asks for, transcribed by
+// `SpeechTranscriber`. Audio stays in memory and is never written or sent; only the final words
+// come out. The first time a language is used, macOS may download its speech model; Corral asks
+// the system to, and ships none itself.
+
+@preconcurrency import AVFoundation
+import Foundation
+@preconcurrency import Speech
+
+@MainActor
+public final class CorralAppleSpeech: CorralSpeechEngine {
+    private let locale: Locale
+    private let audio = AVAudioEngine()
+    private var analyzer: SpeechAnalyzer?
+    private var input: AsyncStream<AnalyzerInput>.Continuation?
+    private var words: Task<String, any Error>?
+
+    public init(locale: Locale = .current) {
+        self.locale = locale
+    }
+
+    public func start() async throws {
+        try await Self.allowMicrophone()
+        guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+            throw CorralSpeechError.languageUnsupported(locale.identifier)
+        }
+        let transcriber = SpeechTranscriber(
+            locale: language,
+            transcriptionOptions: [],
+            reportingOptions: [],
+            attributeOptions: [])
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await install.downloadAndInstall()
+        }
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+        else {
+            throw CorralSpeechError.noAudioFormat
+        }
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        try await analyzer.prepareToAnalyze(in: format)
+        let (stream, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        // The final results, joined, once the input ends.
+        words = Task {
+            var text = ""
+            for try await result in transcriber.results where result.isFinal {
+                text += String(result.text.characters)
+            }
+            return text
+        }
+        self.analyzer = analyzer
+        self.input = input
+        do {
+            try await analyzer.start(inputSequence: stream)
+            try startCapture(into: input, as: format)
+        } catch {
+            // Nothing stays running after a failed start.
+            await cancel()
+            throw CorralSpeechError.failed(error.localizedDescription)
+        }
+    }
+
+    public func finish() async throws -> String {
+        stopCapture()
+        input?.finish()
+        input = nil
+        defer {
+            analyzer = nil
+            words = nil
+        }
+        try await analyzer?.finalizeAndFinishThroughEndOfInput()
+        return try await words?.value ?? ""
+    }
+
+    public func cancel() async {
+        stopCapture()
+        input?.finish()
+        input = nil
+        words?.cancel()
+        words = nil
+        if let analyzer {
+            do {
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+            } catch {
+                // Dropping the words anyway; the analyzer has ended either way.
+            }
+        }
+        analyzer = nil
+    }
+
+    // MARK: The microphone
+
+    private func startCapture(into input: AsyncStream<AnalyzerInput>.Continuation,
+                              as format: AVAudioFormat) throws {
+        let node = audio.inputNode
+        let from = node.outputFormat(forBus: 0)
+        let converter = from == format ? nil : AVAudioConverter(from: from, to: format)
+        node.removeTap(onBus: 0)
+        node.installTap(onBus: 0, bufferSize: 4_096, format: from,
+                        block: Self.tap(into: input, converter: converter, to: format))
+        audio.prepare()
+        try audio.start()
+    }
+
+    private func stopCapture() {
+        audio.stop()
+        audio.inputNode.removeTap(onBus: 0)
+    }
+
+    /// The tap runs on the audio thread, so it's made outside the main actor.
+    nonisolated private static func tap(into input: AsyncStream<AnalyzerInput>.Continuation,
+                                        converter: AVAudioConverter?,
+                                        to format: AVAudioFormat) -> AVAudioNodeTapBlock {
+        { @Sendable buffer, _ in
+            guard let converted = convert(buffer, with: converter, to: format) else { return }
+            input.yield(AnalyzerInput(buffer: converted))
+        }
+    }
+
+    /// `buffer` in the analyzer's format: a mismatched one transcribes nothing, silently.
+    nonisolated private static func convert(_ buffer: AVAudioPCMBuffer,
+                                            with converter: AVAudioConverter?,
+                                            to format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard let converter else { return buffer }
+        let ratio = format.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up))
+        guard capacity > 0, let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity)
+        else { return nil }
+        let given = Given()
+        var error: NSError?
+        let status = converter.convert(to: out, error: &error) { _, status in
+            if given.done {
+                status.pointee = .noDataNow
+                return nil
+            }
+            given.done = true
+            status.pointee = .haveData
+            return buffer
+        }
+        return status == .error ? nil : out
+    }
+
+    /// Whether the one input buffer was given to the converter yet.
+    private final class Given: @unchecked Sendable {
+        var done = false
+    }
+
+    private static func allowMicrophone() async throws {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            return
+        case .notDetermined:
+            guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                throw CorralSpeechError.microphoneDenied
+            }
+        case .denied, .restricted:
+            throw CorralSpeechError.microphoneDenied
+        @unknown default:
+            throw CorralSpeechError.microphoneDenied
+        }
+    }
+}

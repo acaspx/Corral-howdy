@@ -48,21 +48,36 @@ public final class CorralPromptBarController {
 
     private let corralPanel: CorralPanel
     private let answer: CorralPromptBar
+    /// Push-to-talk (ADR-018).
+    public let voice: CorralVoiceSession
     private let panel = CorralPromptBarPanel()
     private let host: NSHostingView<AnyView>
     private var selection: [String] = []
     private var monitors: [Any] = []
 
     public init(corralPanel: CorralPanel, answer: CorralPromptBar,
-                onIntent: @escaping (CorralIntent) -> Void, onOpen: @escaping () -> Void) {
+                onIntent: @escaping (CorralIntent) -> Void, onOpen: @escaping () -> Void,
+                speech: (any CorralSpeechEngine)? = nil) {
         self.corralPanel = corralPanel
         self.answer = answer
+        voice = CorralVoiceSession(engine: speech ?? CorralAppleSpeech())
         self.onIntent = onIntent
         self.onOpen = onOpen
         host = CorralHostingView(rootView: AnyView(EmptyView()))
         host.sizingOptions = []
         panel.contentView = host
         host.rootView = AnyView(root)
+        voice.onHeard = { [weak self] words in
+            guard let self else { return }
+            self.act(self.model.state.heard(words))
+            self.model.focusRequest += 1
+            self.render()
+        }
+        voice.onProblem = { [weak self] why in
+            guard let self else { return }
+            self.model.state.voiceProblem(why)
+            self.render()
+        }
         installMonitors()
     }
 
@@ -93,6 +108,7 @@ public final class CorralPromptBarController {
     /// Closes the bar, keeping the text.
     public func close() {
         guard model.state.isOpen else { return }
+        Task { await voice.cancel() }
         model.state.close()
         render()
     }
@@ -122,7 +138,7 @@ public final class CorralPromptBarController {
 
     private var root: some View {
         CorralPromptBarRoot(
-            model: model, answer: answer,
+            model: model, answer: answer, voice: voice,
             onField: { [weak self] text, cursor in
                 MainActor.assumeIsolated { self?.fieldChanged(text: text, cursor: cursor) }
             },
@@ -134,6 +150,9 @@ public final class CorralPromptBarController {
             },
             onTake: { [weak self] index in
                 MainActor.assumeIsolated { self?.take(index) }
+            },
+            onTalk: { [weak self] down in
+                MainActor.assumeIsolated { self?.talk(down) }
             })
     }
 
@@ -149,6 +168,13 @@ public final class CorralPromptBarController {
 
     private func sendButton(all: Bool) {
         act(model.state.key(all ? .commandEnter : .enter, suggestions: []))
+    }
+
+    /// The mic button: down starts listening, up hands the words to the field.
+    private func talk(_ down: Bool) {
+        Task {
+            if down { await voice.press() } else { await voice.release() }
+        }
     }
 
     /// A click on a suggestion row.
