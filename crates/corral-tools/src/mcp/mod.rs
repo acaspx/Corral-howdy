@@ -16,10 +16,12 @@
 //! for it.
 
 mod client;
+mod offer;
 mod process;
 mod rpc;
 
 pub use client::{McpClient, McpOutput, McpTool, ServerInfo, ToolList};
+pub use offer::{McpCallTool, offer};
 pub use process::{McpCommand, McpProcess, PASSED_ON, STDERR_KEPT, scrubbed_env, sha256_file};
 
 use std::time::Duration;
