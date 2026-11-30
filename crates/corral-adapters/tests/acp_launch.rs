@@ -18,6 +18,7 @@ use corral_core::supervisor::{
 };
 use corral_secrets::{MemoryStore, Provider, Secret, SecretStore};
 use std::collections::HashMap;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -349,4 +350,20 @@ async fn tp_acp_16_a_refused_claude_plan_says_what_to_check() {
     let (_, message) = w.failed().expect("it fails");
     assert!(message.contains("claude.ai subscriptions"), "{message}");
     assert!(message.contains("never your Claude plan"), "{message}");
+}
+
+#[tokio::test]
+async fn tp_acp_16_the_adapters_own_folder_comes_first_on_its_path() {
+    // So `#!/usr/bin/env node` finds the node installed beside the adapter, even when Corral was
+    // opened from the Finder with the system's short PATH.
+    let w =
+        world(AcpDriver::new(command("path", &[])).with_path_prefix(Path::new("/opt/adapter/bin")));
+    w.run("path").await;
+    let said = w.said();
+    assert!(said.starts_with("/opt/adapter/bin:"), "{said}");
+    let inherited = std::env::var("PATH").unwrap_or_default();
+    assert!(
+        said.ends_with(&inherited),
+        "the rest is Corral's own: {said}"
+    );
 }
