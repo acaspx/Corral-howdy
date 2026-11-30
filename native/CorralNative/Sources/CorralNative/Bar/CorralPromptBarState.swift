@@ -42,6 +42,8 @@ public struct CorralPromptBarState: Equatable, Sendable {
     public enum Message: Equatable, Sendable {
         case note(String)
         case refused(String)
+        /// Push-to-talk can't use the microphone: why, with a way to allow it (TP-VOICE-05).
+        case needsMicrophone(String)
     }
 
     public private(set) var isOpen = false
@@ -161,6 +163,19 @@ public struct CorralPromptBarState: Equatable, Sendable {
     /// draft stays.
     public mutating func voiceNote(_ note: String) {
         message = .note(note)
+    }
+
+    /// The microphone isn't allowed: the bar's line says how to allow it, with a button to System
+    /// Settings, until the next edit (TP-VOICE-05).
+    public mutating func voiceNeedsMicrophone(_ why: String) {
+        message = .needsMicrophone(why)
+    }
+
+    /// The talk shortcut went down (TP-VOICE-03): the bar opens, so its microphone indicator
+    /// shows. Unlike the summon shortcut, it never closes the bar.
+    public mutating func heldToTalk() -> Action {
+        guard !isOpen else { return .none }
+        return open(naming: nil)
     }
 
     /// Push-to-talk couldn't listen: the bar's line says why until the next edit.

@@ -26,6 +26,16 @@ public enum CorralSpeechError: Error, Equatable, Sendable {
     /// Anything else, with the system's words.
     case failed(String)
 
+    /// Where to fix it, when the user can: the Microphone pane of System Settings.
+    public var settings: URL? {
+        switch self {
+        case .microphoneDenied:
+            URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+        case .languageUnsupported, .noAudioFormat, .failed:
+            nil
+        }
+    }
+
     public var message: String {
         switch self {
         case .microphoneDenied:

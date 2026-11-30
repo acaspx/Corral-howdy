@@ -15,8 +15,9 @@ tests matches or beats Whisper Small in English and runs much faster.
 - **Engine.** Push-to-talk uses `SpeechAnalyzer` and `SpeechTranscriber` in the Swift layer
   (CorralNative). The system manages the model; Corral ships and downloads none, and runs no
   speech model in Rust. Audio stays in memory on the Mac and is never written or sent.
-- **Only text crosses.** The Swift layer captures the microphone while the key (for now, the
-  prompt bar's mic button) is held and
+- **Only text crosses.** The Swift layer captures the microphone while the talk shortcut (⌃⌥V
+  by default, a Carbon hot key like the summon shortcut, so no Accessibility permission) or the
+  prompt bar's mic button is held, and
   hands the core the final transcript, as untrusted text (deduped, bounded). It shows the
   microphone indicator whenever audio is captured (TP-VOICE-03).
 - **The core decides.** `corral_core::voice::hear` turns the transcript into a command (stop,
@@ -30,7 +31,8 @@ tests matches or beats Whisper Small in English and runs much faster.
 - Nothing to download or update for speech; the language a user can speak is the system's.
 - Speech recognition is Apple's: Corral can't tune the model, and only the command phrase set's
   word error rate (≤ 5%, M6's exit) shows how well it hears Corral's commands.
-- The microphone permission prompt is the system's (TP-VOICE-05, M6 item 4).
+- The microphone permission prompt is the system's, shown the first time push-to-talk is used
+  (TP-VOICE-05, M6 item 4). When it's denied, the bar links to the Microphone pane.
 
 ## Rejected
 - **Whisper or Parakeet from Rust (Handy's way).** More control over the model, but a download

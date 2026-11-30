@@ -71,9 +71,12 @@ public final class CorralPromptBarController {
         voice.onHeard = { [weak self] words in
             self?.onIntent(.voiceHeard(text: words))
         }
-        voice.onProblem = { [weak self] why in
+        voice.onFailure = { [weak self] failure in
             guard let self else { return }
-            self.model.state.voiceProblem(why)
+            switch failure {
+            case .microphoneDenied: self.model.state.voiceNeedsMicrophone(failure.message)
+            case .languageUnsupported, .noAudioFormat, .failed: self.model.state.voiceProblem(failure.message)
+            }
             self.render()
         }
         installMonitors()
@@ -101,6 +104,24 @@ public final class CorralPromptBarController {
         act(model.state.summoned())
         if model.state.isOpen { model.focusRequest += 1 }
         render()
+    }
+
+    /// The talk shortcut went down (M6 item 4): the bar opens if it's closed, so the microphone
+    /// indicator is on screen, and push-to-talk starts.
+    public func talkKeyDown() {
+        if !model.state.isOpen {
+            CorralSignposts.summonStarted()
+            onOpen()
+            act(model.state.heldToTalk())
+            model.focusRequest += 1
+            render()
+        }
+        talk(true)
+    }
+
+    /// The talk shortcut came up: the words go to Rust, like the mic button's.
+    public func talkKeyUp() {
+        talk(false)
     }
 
     /// Closes the bar, keeping the text.

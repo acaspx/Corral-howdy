@@ -4,6 +4,7 @@
 // under it. Rust decides the chips, placeholder, button, error line and rows; this only draws
 // them, and the bar's state (`CorralPromptBarState`) decides what keys do.
 
+import AppKit
 import SwiftUI
 
 /// The bar's state, for SwiftUI to observe.
@@ -132,12 +133,16 @@ struct CorralPromptBarRoot: View {
         var glyph: String
         var text: String
         var isError: Bool
+        /// Shows a button to the Microphone pane of System Settings (TP-VOICE-05).
+        var opensSettings = false
     }
 
     nonisolated static func lineContent(message: CorralPromptBarState.Message?, error: String?) -> Line? {
         switch message {
         case .note(let note)?: return Line(glyph: "info.circle", text: note, isError: false)
         case .refused(let why)?: return Line(glyph: "exclamationmark.circle", text: why, isError: true)
+        case .needsMicrophone(let why)?:
+            return Line(glyph: "mic.slash", text: why, isError: true, opensSettings: true)
         case nil: return error.map { Line(glyph: "exclamationmark.circle", text: $0, isError: true) }
         }
     }
@@ -145,14 +150,21 @@ struct CorralPromptBarRoot: View {
     @ViewBuilder
     private func line(_ view: CorralPromptBarView?) -> some View {
         if let shown = Self.lineContent(message: model.state.message, error: view?.error) {
-            Label(shown.text, systemImage: shown.glyph)
-                .font(.system(size: 12))
-                .foregroundStyle(shown.isError ? CorralCardView.maroon : CorralCardView.ink)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(CorralCardView.paper))
-                .padding(.leading, 14)
-                .accessibilityLabel(shown.isError ? "Error: \(shown.text)" : shown.text)
+            HStack(spacing: 8) {
+                Label(shown.text, systemImage: shown.glyph)
+                    .accessibilityLabel(shown.isError ? "Error: \(shown.text)" : shown.text)
+                if shown.opensSettings, let settings = CorralSpeechError.microphoneDenied.settings {
+                    Button("Open Settings") { NSWorkspace.shared.open(settings) }
+                        .buttonStyle(.link)
+                        .accessibilityHint("Opens the Microphone pane of System Settings")
+                }
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(shown.isError ? CorralCardView.maroon : CorralCardView.ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(CorralCardView.paper))
+            .padding(.leading, 14)
         }
     }
 
