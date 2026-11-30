@@ -29,9 +29,13 @@
 //!   says its `CLAUDE_CONFIG_DIR`; `mode` says its permission mode.
 //! - `switch`: tells Corral it switched to `bypassPermissions` mode, then waits.
 //!
+//! - `meta` says the `_meta` the session was opened with; `settings` says what's in
+//!   `$CLAUDE_CONFIG_DIR/settings.json`.
+//!
 //! On the command line: `--mode M` reports permission mode M when the session opens (with none,
-//! it reports no modes), `--lock-mode` refuses to change it, and `--auth` refuses to open a
-//! session until it's signed in.
+//! it reports no modes), `--lock-mode` refuses to change it, `--auth` refuses to open a session
+//! until it's signed in, and `--no-subscription` refuses as Claude Code's adapter does for a
+//! Claude plan under `--hide-claude-auth`.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Lines, StdinLock, Write};
@@ -47,6 +51,8 @@ fn main() {
     let mut mode = std::env::args().skip_while(|a| a != "--mode").nth(1);
     let lock_mode = std::env::args().any(|a| a == "--lock-mode");
     let needs_auth = std::env::args().any(|a| a == "--auth");
+    let no_subscription = std::env::args().any(|a| a == "--no-subscription");
+    let mut opened_meta = Value::Null;
     let mut agent = Agent {
         lines: std::io::stdin().lock().lines(),
         out: std::io::stdout(),
@@ -58,12 +64,21 @@ fn main() {
             return;
         };
         let id = message.get("id").cloned().unwrap_or(Value::Null);
+        if message.get("method").and_then(Value::as_str) == Some("session/new") {
+            opened_meta = message
+                .pointer("/params/_meta")
+                .cloned()
+                .unwrap_or(Value::Null);
+        }
         match message.get("method").and_then(Value::as_str).unwrap_or("") {
             "initialize" => {
                 agent.reply(&id, json!({"protocolVersion": 1, "agentCapabilities": {}}))
             }
             "session/new" if needs_auth => agent.send(&json!({"jsonrpc": "2.0", "id": id,
                 "error": {"code": -32000, "message": "Authentication required"}})),
+            "session/new" if no_subscription => agent.send(&json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32000, "message": "This integration does not support using claude.ai subscriptions.",
+                    "data": {"reason": "claude_subscription_not_supported"}}})),
             "session/new" => match &mode {
                 Some(m) => agent.reply(
                     &id,
@@ -266,6 +281,18 @@ fn main() {
                     ("config", None, None) => {
                         let dir = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
                         agent.say(&dir);
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("meta", None, None) => {
+                        let said = opened_meta.to_string();
+                        agent.say(&said);
+                        agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("settings", None, None) => {
+                        let dir = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
+                        let text = std::fs::read_to_string(std::path::Path::new(&dir).join("settings.json"))
+                            .unwrap_or_else(|_| "no settings".to_owned());
+                        agent.say(&text);
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
                     }
                     ("mode", None, None) => {

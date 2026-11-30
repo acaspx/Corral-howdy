@@ -60,11 +60,22 @@ ADR-005's rule, unchanged.
     process as `ANTHROPIC_API_KEY`, never to the commands it runs through Corral's terminal.
   - **A config folder of Corral's own** (`CLAUDE_CONFIG_DIR`), so it never reads the user's
     Claude sign-in, nor the allow rules or default mode in their own Claude settings.
-  - **The mode that asks.** The session is kept in `default`: another mode is switched back, an
-    adapter that won't switch doesn't run, and one that switches mid-run is stopped.
+  - **The adapter's own guard.** Corral launches it with `--hide-claude-auth`, which hides the
+    claude.ai login and refuses any session a Claude plan would pay for.
+  - **The mode that asks.** Corral writes Claude Code's settings in that folder before each run:
+    `default` mode (without it, the adapter starts in `auto`, where Claude decides), with `auto`
+    and `bypassPermissions` turned off. Each session opens with bypass refused. The session is
+    kept in `default` all the same: another mode is switched back, an adapter that won't switch
+    doesn't run, and one that switches mid-run is stopped.
+  - **What Corral decides** (checked against the adapter's source, 0.113.0): the adapter runs
+    Claude Code's own Read, Edit and Bash tools rather than Corral's file I/O and terminal. So
+    Corral decides each permission request, an edit or a command, as a checkpoint, and Claude Code
+    then carries it out itself, outside Corral's sandbox and terminal. That's narrower than Grok
+    Build's gating.
   - **Pinned** by its entry file's path and SHA-256 (T23); the pin doesn't cover the packages it
     loads.
-  - **Gaps:** its own search, listing and web tools don't go through Corral, and a project's
+  - **Gaps:** what it reads, searches and lists doesn't ask, its web tools don't go through
+    Corral, an approved edit or command runs in its own process, and a project's
     `.claude` settings can pre-approve a tool (T22). The deploy sheet and the agent card list
     these. Because it runs on a key, Corral's dollar limits apply to it; the key's own Console
     spend limit is the backstop.

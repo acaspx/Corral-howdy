@@ -110,6 +110,22 @@ impl AcpSession {
         R: AsyncRead + Send + Unpin + 'static,
         W: AsyncWrite + Send + Unpin + 'static,
     {
+        Self::open_with_meta(read, write, cwd, host, None).await
+    }
+
+    /// The same, opening the session with `meta` as its `_meta`: options an agent takes from its
+    /// host (Claude Code's adapter: no bypass mode).
+    pub async fn open_with_meta<R, W>(
+        read: R,
+        write: W,
+        cwd: PathBuf,
+        host: Arc<dyn AcpHost>,
+        meta: Option<Value>,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<AcpUpdate>), AcpError>
+    where
+        R: AsyncRead + Send + Unpin + 'static,
+        W: AsyncWrite + Send + Unpin + 'static,
+    {
         let (updates, received) = mpsc::unbounded_channel();
         let (files, terminal) = (host.serves_files(), host.serves_terminal());
         let rpc = Rpc::start(read, write, Arc::new(Client { updates, host }));
@@ -131,9 +147,11 @@ impl AcpSession {
             )));
         }
         // No MCP servers: Corral's own MCP client is the only one (S3, R1).
-        let opened = rpc
-            .request("session/new", json!({"cwd": cwd, "mcpServers": []}))
-            .await?;
+        let mut new = json!({"cwd": cwd, "mcpServers": []});
+        if let Some(meta) = meta {
+            new["_meta"] = meta;
+        }
+        let opened = rpc.request("session/new", new).await?;
         let Some(id) = opened.get("sessionId").and_then(Value::as_str) else {
             return Err(AcpError::Protocol("session/new: no sessionId".into()));
         };

@@ -3,7 +3,9 @@
 //! agent stays in the permission mode that asks: a bypass mode is set back, an agent that won't
 //! leave it doesn't run, and one that switches mid-run is stopped. Claude Code runs on the user's
 //! Anthropic key, read from the Keychain when the run starts, with a config folder of Corral's
-//! own, so it never uses a Claude sign-in (Anthropic's terms for third-party apps).
+//! own, so it never uses a Claude sign-in (Anthropic's terms for third-party apps). It's launched
+//! with the adapter's own `--hide-claude-auth` guard, its sessions are opened without the bypass
+//! mode, and its own settings ask and turn auto and bypass off.
 #![cfg(all(unix, feature = "test-support"))]
 
 use corral_adapters::acp::{AcpDriver, AgentCommand, ClaudeCode, PASSED_ON, sha256_file};
@@ -285,7 +287,7 @@ async fn tp_acp_16_a_rejected_key_says_what_to_check() {
 }
 
 #[test]
-fn tp_acp_16_claude_codes_launch_has_no_arguments_and_asks() {
+fn tp_acp_16_claude_codes_launch_hides_claude_sign_in_and_asks() {
     let launch = ClaudeCode {
         program: PathBuf::from("/opt/claude-agent-acp"),
         sha256: "a".repeat(64),
@@ -293,11 +295,58 @@ fn tp_acp_16_claude_codes_launch_has_no_arguments_and_asks() {
         config_dir: PathBuf::from("/c"),
     };
     let command = launch.command();
-    assert!(command.args.is_empty());
+    // The adapter's own guard: it hides the claude.ai login and refuses any session a Claude
+    // plan would pay for.
+    assert_eq!(command.args, ["--hide-claude-auth"]);
     assert_eq!(
         command.mapped,
         [("CLAUDE_CONFIG_DIR".to_owned(), "/c".to_owned())]
     );
     assert_eq!(ClaudeCode::MODE, "default");
     assert_eq!(ClaudeCode::KEY_VAR, "ANTHROPIC_API_KEY");
+}
+
+#[tokio::test]
+async fn tp_acp_16_claude_codes_sessions_are_opened_without_its_bypass_mode() {
+    let (w, _) = claude_code("meta", Some(TEST_KEY));
+    w.run("meta").await;
+    let meta: serde_json::Value = serde_json::from_str(&w.said()).expect("json");
+    assert_eq!(
+        meta.pointer("/claudeCode/options/allowDangerouslySkipPermissions"),
+        Some(&serde_json::Value::Bool(false)),
+        "{meta}"
+    );
+}
+
+#[tokio::test]
+async fn tp_acp_16_claude_codes_own_settings_ask_and_turn_off_auto_and_bypass() {
+    let (w, config) = claude_code("settings", Some(TEST_KEY));
+    w.run("settings").await;
+    let settings: serde_json::Value = serde_json::from_str(&w.said()).expect("json");
+    assert_eq!(settings["permissions"]["defaultMode"], "default");
+    assert_eq!(
+        settings["permissions"]["disableBypassPermissionsMode"],
+        "disable"
+    );
+    assert_eq!(settings["permissions"]["disableAutoMode"], "disable");
+    assert!(config.join("settings.json").exists());
+}
+
+#[tokio::test]
+async fn tp_acp_16_a_refused_claude_plan_says_what_to_check() {
+    let launch = ClaudeCode {
+        program: fake(),
+        sha256: pin(),
+        cwd: folder("plan"),
+        config_dir: folder("plan-config"),
+    };
+    let w = world(
+        launch
+            .driver(keys(Some(TEST_KEY)))
+            .with_args(vec!["--no-subscription".into()]),
+    );
+    w.run("hello").await;
+    let (_, message) = w.failed().expect("it fails");
+    assert!(message.contains("claude.ai subscriptions"), "{message}");
+    assert!(message.contains("never your Claude plan"), "{message}");
 }
