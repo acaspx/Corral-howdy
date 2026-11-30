@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { App } from "./App";
 import {
   agentApi,
+  claudeCodeAdded,
+  claudeCodeApi,
   corralApi,
   keyApi,
   planApi,
@@ -32,6 +34,7 @@ export const MainWindow: Story = {
     policyApi: policyApi(),
     agentApi: agentApi(),
     planApi: planApi(planSignedIn),
+    claudeCodeApi: claudeCodeApi(claudeCodeAdded()),
   },
 };
 
@@ -45,6 +48,7 @@ export const FreshInstall: Story = {
     policyApi: policyApi(),
     agentApi: agentApi(),
     planApi: planApi(),
+    claudeCodeApi: claudeCodeApi(),
   },
 };
 
