@@ -263,6 +263,14 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-05** "Allow for the rest of this run" covers that one tool, not the server's others or another server's tool of the same name
 - **TP-MCP-06** What an MCP server returns taints the run unless the profile trusts the server; on a tainted run a granted MCP call asks again (T28)
 - **TP-MCP-07** The server's own hints decide nothing: only the class and the tool's name reach the policy
+- **TP-MCP-10** The client's handshake (`corral_tools::mcp`, `crates/corral-tools/tests/mcp_client.rs`, against a fake server): `initialize` with MCP 2025-06-18, client "Corral" and no capabilities (no sampling, roots or elicitation), then `notifications/initialized`; the server's name and version come back cleaned; 2025-03-26 and 2024-11-05 are spoken too
+- **TP-MCP-11** A server on a protocol version Corral doesn't speak is refused
+- **TP-MCP-12** Tools are named `<server>/<tool>`; a tool without a usable name, without an object schema, with a schema over 64 KB or named twice is left out and listed; descriptions are cleaned and capped at 2,000 characters; `readOnlyHint` is kept only to show; pages are followed, at most 256 tools and 16 pages
+- **TP-MCP-13** A call sends the tool's own name and arguments and reads its text, with a placeholder for images and other content Corral doesn't pass on, or the structured content when there's no text; output is cleaned and capped at 200,000 characters (the gateway caps what the model sees further, T30); a tool's own error is output, a server's error is an error; a name Corral wouldn't offer is never sent
+- **TP-MCP-14** A server's requests get "method not found", except `ping`; its notifications change nothing; the session goes on
+- **TP-MCP-15** A line that isn't JSON-RPC, or one over 4 MB, ends the session, and every waiting call learns why
+- **TP-MCP-16** A call with no answer times out (60 s by default), and the server is told it's cancelled
+- **TP-MCP-17** A server starts only by absolute path while its SHA-256 is the recorded one, in its own process group, with `PATH`, `HOME` and the other variables a program needs, plus the secrets named for it (which win over Corral's); nothing else of Corral's environment gets through, and a secret's value never prints (`mcp_launch.rs`)
 - **TP-MAN-01** Unknown keys rejected
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)
