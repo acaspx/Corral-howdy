@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 
 /// Something the agent streamed during a turn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AcpUpdate {
     /// More of the agent's answer. Untrusted text.
     Text(String),
@@ -35,11 +35,40 @@ pub enum AcpUpdate {
         /// The mode it says it's in now.
         mode: String,
     },
+    /// The session's running cost so far, as the agent reports it (`usage_update`). Untrusted.
+    Cost {
+        /// The amount, in `currency`.
+        amount: f64,
+        /// Its currency code, e.g. `USD`.
+        currency: String,
+    },
     /// An update Corral couldn't read, skipped.
     Skipped {
         /// Its `sessionUpdate` kind, as the agent sent it.
         kind: String,
     },
+}
+
+/// The tokens one turn used, as the agent reported them. Untrusted numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TurnUsage {
+    /// Input tokens, cache reads and writes included.
+    pub input_tokens: u64,
+    /// Output tokens.
+    pub output_tokens: u64,
+}
+
+impl TurnUsage {
+    fn read(usage: Option<&Value>) -> Option<Self> {
+        let usage = usage?.as_object()?;
+        let count = |name: &str| usage.get(name).and_then(Value::as_u64).unwrap_or(0);
+        Some(Self {
+            input_tokens: count("inputTokens")
+                .saturating_add(count("cachedReadTokens"))
+                .saturating_add(count("cachedWriteTokens")),
+            output_tokens: count("outputTokens"),
+        })
+    }
 }
 
 /// Why a turn ended.
@@ -193,6 +222,15 @@ impl AcpSession {
 
     /// Sends `text` as a prompt and waits for the turn to end. Its updates stream meanwhile.
     pub async fn prompt(&self, text: &str) -> Result<StopReason, AcpError> {
+        self.prompt_turn(text).await.map(|(reason, _)| reason)
+    }
+
+    /// The same, with the tokens the turn used, when the agent reports them (the prompt
+    /// response's `usage`).
+    pub async fn prompt_turn(
+        &self,
+        text: &str,
+    ) -> Result<(StopReason, Option<TurnUsage>), AcpError> {
         let ended = self
             .rpc
             .request(
@@ -203,7 +241,10 @@ impl AcpSession {
         let Some(reason) = ended.get("stopReason").and_then(Value::as_str) else {
             return Err(AcpError::Protocol("session/prompt: no stopReason".into()));
         };
-        Ok(StopReason::parse(reason))
+        Ok((
+            StopReason::parse(reason),
+            TurnUsage::read(ended.get("usage")),
+        ))
     }
 
     /// Asks the agent to stop the turn. It answers the prompt with `cancelled`.
@@ -288,6 +329,14 @@ fn read_update(kind: &str, update: &Value) -> Read {
                 .collect();
             Read::Update(AcpUpdate::Plan(steps))
         }
+        "usage_update" => match (
+            update.pointer("/cost/amount").and_then(Value::as_f64),
+            text("/cost/currency"),
+        ) {
+            (Some(amount), Some(currency)) => Read::Update(AcpUpdate::Cost { amount, currency }),
+            // How full the context is, without a cost: not shown.
+            _ => Read::NotShown,
+        },
         "current_mode_update" => match text("/currentModeId") {
             Some(mode) => Read::Update(AcpUpdate::ModeChanged { mode }),
             None => Read::Unreadable,
@@ -304,7 +353,6 @@ fn read_update(kind: &str, update: &Value) -> Read {
         | "available_commands_update"
         | "config_option_update"
         | "session_info_update"
-        | "usage_update"
         | "notice" => Read::NotShown,
         _ => Read::Unreadable,
     }

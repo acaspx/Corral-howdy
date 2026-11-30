@@ -28,6 +28,9 @@
 //! - `haskey`: says "key ok" when `ANTHROPIC_API_KEY` is the test key, else "no key"; `config`
 //!   says its `CLAUDE_CONFIG_DIR`; `path` says its `PATH`; `mode` says its permission mode.
 //! - `switch`: tells Corral it switched to `bypassPermissions` mode, then waits.
+//! - `spend`: reports a session cost of $0.0123 (a `usage_update`, as Claude Code's adapter sends
+//!   it) and ends the turn with 1,000 input, 300 cache-read, 50 cache-write and 200 output tokens.
+//!   `spendtwice` reports $0.01 then $0.02 (a running total); `spendeur` reports its cost in EUR.
 //!
 //! - `meta` says the `_meta` the session was opened with; `settings` says what's in
 //!   `$CLAUDE_CONFIG_DIR/settings.json`.
@@ -304,6 +307,21 @@ fn main() {
                         let said = format!("mode {}", mode.as_deref().unwrap_or("none"));
                         agent.say(&said);
                         agent.reply(&id, json!({"stopReason": "end_turn"}));
+                    }
+                    ("spend" | "spendtwice" | "spendeur", None, None) => {
+                        let costs: &[(f64, &str)] = match text {
+                            "spendtwice" => &[(0.01, "USD"), (0.02, "USD")],
+                            "spendeur" => &[(0.0123, "EUR")],
+                            _ => &[(0.0123, "USD")],
+                        };
+                        for (amount, currency) in costs {
+                            agent.send(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fake-1",
+                                "update": {"sessionUpdate": "usage_update", "used": 1550, "size": 200_000,
+                                    "cost": {"amount": amount, "currency": currency}}}}));
+                        }
+                        agent.say("Spent");
+                        agent.reply(&id, json!({"stopReason": "end_turn", "usage": {"inputTokens": 1000,
+                            "outputTokens": 200, "cachedReadTokens": 300, "cachedWriteTokens": 50, "totalTokens": 1550}}));
                     }
                     ("switch", None, None) => {
                         agent.send(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fake-1",

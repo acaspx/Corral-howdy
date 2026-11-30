@@ -34,7 +34,7 @@ pub const GAPS: [&str; 5] = [
     "An edit or command you approve is carried out by Claude Code itself, not in Corral's sandbox or terminal.",
     "Its web searches and fetches are made by Claude Code itself.",
     "A project's own .claude settings can pre-approve some of its tools.",
-    "Corral can't see what it spends. Set a spend limit on your Anthropic key in the Claude Console.",
+    "Corral counts what it spends from what Claude Code reports when a task ends, so it can't stop a task partway. Keep a spend limit on your Anthropic key in the Claude Console.",
 ];
 
 /// The largest setup file read. The real one is a few hundred bytes.
