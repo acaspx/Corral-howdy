@@ -196,7 +196,7 @@ Progress: the nightly live smoke is wired (2026-11-19: `.github/workflows/live-s
 3. Voice commands: deploy, prompt, pause, stop; **cannot approve high/critical**. What push-to-talk heard goes to the core (`voice::decide`): stop, pause, a task, approve and deny act on the agents named, and the bar's line says what happened; anything else lands in the bar, unsent. Approve answers the checkpoint the card shows, with the voice gesture ✅ 2026-11-30 (TP-VOICE-01, 02, 04)
 4. Microphone permission flow + clear in-use indicator. macOS asks the first time push-to-talk is used, never at launch; denied, nothing is captured and the bar's line says how to allow it, with an Open Settings button to the Microphone pane ✅ 2026-11-30 (TP-VOICE-05). The indicator is the coral mic button, on screen whenever audio is captured (TP-VOICE-03)
 
-**Exit:** TP-VOICE-* green, including TP-VOICE-04 (voice approval of a high-risk checkpoint is impossible); WER on the command phrase set ≤ 5%.
+**Exit:** TP-VOICE-* green, including TP-VOICE-04 (voice approval of a high-risk checkpoint is impossible); WER on the command phrase set ≤ 5% (TP-VOICE-06, the nightly voice eval).
 
 ## M7: Native extras (~1.5 weeks; after M4)
 (The corral panel, hover cards and trace tree moved into M4.)

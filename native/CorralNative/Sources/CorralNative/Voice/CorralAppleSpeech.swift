@@ -89,6 +89,40 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
         analyzer = nil
     }
 
+    // MARK: A file (the voice eval)
+
+    /// The words in an audio file, from the same engine push-to-talk uses. For the nightly voice
+    /// eval (`CorralVoiceEval`), which speaks each command phrase into a file with `say`.
+    public static func transcribe(file url: URL, locale: Locale = Locale(identifier: "en-US"))
+        async throws -> String {
+        guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+            throw CorralSpeechError.languageUnsupported(locale.identifier)
+        }
+        let transcriber = SpeechTranscriber(
+            locale: language,
+            transcriptionOptions: [],
+            reportingOptions: [],
+            attributeOptions: [])
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await install.downloadAndInstall()
+        }
+        let audio = try AVAudioFile(forReading: url)
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let words = Task {
+            var text = ""
+            for try await result in transcriber.results where result.isFinal {
+                text += String(result.text.characters)
+            }
+            return text
+        }
+        if let last = try await analyzer.analyzeSequence(from: audio) {
+            try await analyzer.finalizeAndFinish(through: last)
+        } else {
+            await analyzer.cancelAndFinishNow()
+        }
+        return try await words.value
+    }
+
     // MARK: The microphone
 
     private func startCapture(into input: AsyncStream<AnalyzerInput>.Continuation,

@@ -14,6 +14,8 @@ let package = Package(
         .library(name: "CorralNative", type: .static, targets: ["CorralNative"]),
         // Try the corral on your own desktop with fake agents (no Rust core). See README.md.
         .executable(name: "CorralPlayground", targets: ["CorralPlayground"]),
+        // The nightly voice eval (M6's exit, ADR-018): WER on the command phrase set.
+        .executable(name: "CorralVoiceEval", targets: ["CorralVoiceEval"]),
     ],
     targets: [
         .target(
@@ -21,6 +23,7 @@ let package = Package(
             resources: [.process("Corral/CorralGlass.metal")]
         ),
         .executableTarget(name: "CorralPlayground", dependencies: ["CorralNative"]),
+        .executableTarget(name: "CorralVoiceEval", dependencies: ["CorralNative"]),
         .testTarget(name: "CorralNativeTests", dependencies: ["CorralNative"]),
     ]
 )

@@ -440,6 +440,9 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-SHELL-05** Logging out or shutting down is never blocked by Corral
 - **TP-SHELL-06** Clicking the Dock icon (Reopen) shows the hidden main window
 
+### Voice eval (nightly)
+`.github/workflows/voice-eval.yml` builds `CorralVoiceEval` and runs it on the command phrase set every night, on demand, and on a pull request that changes the speech engine, the phrases or the workflow. It fails over 5% word error rate, or when it can't run, and lists every phrase it misheard in the job summary. It doesn't block a merge. A synthetic voice stands in for people: it shows whether the engine hears Corral's command words and agent names, not how it copes with accents or noise.
+
 ### Live provider smoke (nightly)
 `.github/workflows/live-smoke.yml` runs `cargo run -p corral-adapters --example live_smoke` every night in the `live-smoke` environment. What decides pass or fail is `corral_adapters::smoke`, tested offline in `crates/corral-adapters/tests/live_smoke.rs`:
 - **TP-SMOKE-01** Each provider with a key in its variable (`CORRAL_LIVE_XAI_KEY`, `CORRAL_LIVE_ANTHROPIC_KEY`) is checked; a blank one is skipped; no keys at all fails; a key that isn't valid is named by its variable, never its value
@@ -492,6 +495,7 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-VOICE-03** Microphone indicator shown whenever audio is captured. In Swift: the mic button fills coral from the press until the engine says capture stopped, including while it starts; a cancel while it starts stops it as soon as it has; a start that fails (microphone not allowed, language unsupported) says why in the bar's line and leaves nothing listening. Holding the talk shortcut with the bar closed opens it, so the indicator is on screen; it never closes the bar
 - **TP-VOICE-04** A voice "approve" on a high or critical checkpoint is rejected and explained. The policy refuses the voice gesture (TP-POL-09); `corral_core::voice::voice_cant_approve` says what to do instead (click Approve; Touch ID for critical). `voice::decide` refuses it before the desk, and the bar's line shows why
 - **TP-VOICE-05** Microphone permission: macOS asks the first time push-to-talk is used, never at launch. Denied or restricted, nothing is captured, and the bar's line says how to allow it, with an Open Settings button to System Settings > Privacy & Security > Microphone. In Swift (`CorralTalkKeyTests.swift`): the denial reaches the bar typed; the line carries the button; only a denied microphone links to Settings
+- **TP-VOICE-06** Word error rate ≤ 5% on the command phrase set (M6's exit). `native/CorralNative/Fixtures/voice/command-phrases.txt`: 30 phrases, each a command the core hears as one, with every verb and agent (`crates/corral-core/tests/voice_phrases.rs`). The voice eval speaks each with macOS's `say`, transcribes it with the push-to-talk engine and scores the words without case or punctuation, pooled over the set (`CorralWordErrors`, tested in `CorralWordErrorsTests.swift`); see the voice eval below
 
 ### Sync (v1.1)
 - **TP-SYNC-01..05** Server sees ciphertext only; keys never leave the device; two-device replay converges; definition conflicts surfaced
