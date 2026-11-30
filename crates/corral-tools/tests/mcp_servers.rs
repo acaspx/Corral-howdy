@@ -65,14 +65,32 @@ fn tp_mcp_30_the_list_is_read_strictly() {
     let cases: Vec<(String, &str)> = vec![
         (server("colour = \"red\""), "an unknown key"),
         (server("").replace("\"notes\"", "\"No tes\""), "a bad name"),
-        (server("").replace("/bin/notes", "notes"), "a relative program"),
+        (
+            server("").replace("/bin/notes", "notes"),
+            "a relative program",
+        ),
         (server("").replace(HASH, "abc"), "a short hash"),
-        (server("").replace(HASH, &"g".repeat(64)), "a hash that isn't hex"),
+        (
+            server("").replace(HASH, &"g".repeat(64)),
+            "a hash that isn't hex",
+        ),
         (server("args = [\"a\\u0000b\"]"), "a NUL in an argument"),
-        (server("secrets = { token = \"keychain:x\" }"), "a variable that isn't upper case"),
-        (server("secrets = { PATH = \"keychain:x\" }"), "a variable Corral passes on itself"),
-        (server("secrets = { T = \"keychain:\" }"), "an empty reference"),
-        (server("secrets = { T = \"keychain:a b\" }"), "a reference with a space"),
+        (
+            server("secrets = { token = \"keychain:x\" }"),
+            "a variable that isn't upper case",
+        ),
+        (
+            server("secrets = { PATH = \"keychain:x\" }"),
+            "a variable Corral passes on itself",
+        ),
+        (
+            server("secrets = { T = \"keychain:\" }"),
+            "an empty reference",
+        ),
+        (
+            server("secrets = { T = \"keychain:a b\" }"),
+            "a reference with a space",
+        ),
         (two, "a name twice"),
     ];
     for (text, why) in cases {
@@ -82,7 +100,10 @@ fn tp_mcp_30_the_list_is_read_strictly() {
         .map(|i| server("").replace("\"notes\"", &format!("\"s{i}\"")))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(matches!(servers_from_toml(&many), Err(McpConfigError::TooMany(_))));
+    assert!(matches!(
+        servers_from_toml(&many),
+        Err(McpConfigError::TooMany(_))
+    ));
 }
 
 #[test]
@@ -105,8 +126,15 @@ struct Fakes {
 }
 
 impl Connector for Fakes {
-    fn start(&self, config: &ServerConfig, _cwd: &Path) -> BoxFuture<'static, Result<Connected, String>> {
-        self.started.lock().expect("started").push(config.name.clone());
+    fn start(
+        &self,
+        config: &ServerConfig,
+        _cwd: &Path,
+    ) -> BoxFuture<'static, Result<Connected, String>> {
+        self.started
+            .lock()
+            .expect("started")
+            .push(config.name.clone());
         let (name, tools) = (config.name.clone(), config.args.clone());
         Box::pin(async move {
             if name == "broken" {
@@ -119,7 +147,9 @@ impl Connector for Fakes {
                 let mut lines = BufReader::new(sr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     let message: Value = serde_json::from_str(&line).expect("json");
-                    let Some(id) = message.get("id") else { continue };
+                    let Some(id) = message.get("id") else {
+                        continue;
+                    };
                     let result = match message["method"].as_str() {
                         Some("initialize") => json!({"protocolVersion": "2025-06-18",
                             "capabilities": {}, "serverInfo": {"name": "fake", "version": "1"}}),
@@ -129,12 +159,20 @@ impl Connector for Fakes {
                         _ => json!({"content": []}),
                     };
                     let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
-                    sw.write_all(format!("{reply}\n").as_bytes()).await.expect("write");
+                    sw.write_all(format!("{reply}\n").as_bytes())
+                        .await
+                        .expect("write");
                 }
             });
-            let (client, _) = McpClient::connect(&name, r, w).await.map_err(|e| e.to_string())?;
+            let (client, _) = McpClient::connect(&name, r, w)
+                .await
+                .map_err(|e| e.to_string())?;
             let tools = client.tools().await.map_err(|e| e.to_string())?;
-            Ok(Connected { client: Arc::new(client), tools, process: None })
+            Ok(Connected {
+                client: Arc::new(client),
+                tools,
+                process: None,
+            })
         })
     }
 }
@@ -150,22 +188,35 @@ fn config(name: &str, tools: &[&str]) -> ServerConfig {
 }
 
 fn hub() -> (Arc<Hub>, Arc<Fakes>) {
-    let fakes = Arc::new(Fakes { started: Mutex::new(Vec::new()) });
+    let fakes = Arc::new(Fakes {
+        started: Mutex::new(Vec::new()),
+    });
     (Hub::new(fakes.clone()), fakes)
 }
 
 fn offered(hub: &Hub, agent: &AgentId) -> (Vec<String>, Vec<String>) {
     let mut gateway = ToolGateway::new();
     let skipped = hub.offer(agent, &mut gateway, &Policy::new(Profile::default()));
-    (gateway.offered().into_iter().map(|t| t.wire_name).collect(), skipped)
+    (
+        gateway.offered().into_iter().map(|t| t.wire_name).collect(),
+        skipped,
+    )
 }
 
 #[tokio::test]
 async fn tp_mcp_31_an_agent_gets_its_own_servers_tools_and_no_one_else_s() {
     let (hub, _) = hub();
     let (grok, claude) = (AgentId::from("grok"), AgentId::from("claude"));
-    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search"]), config("cal", &["today"])]).await;
-    assert_eq!(offered(&hub, &grok).0, ["mcp_cal_today", "mcp_notes_search"]);
+    hub.set(
+        &grok,
+        Path::new("/tmp"),
+        vec![config("notes", &["search"]), config("cal", &["today"])],
+    )
+    .await;
+    assert_eq!(
+        offered(&hub, &grok).0,
+        ["mcp_cal_today", "mcp_notes_search"]
+    );
     assert_eq!(offered(&hub, &claude).0, Vec::<String>::new());
 }
 
@@ -173,10 +224,19 @@ async fn tp_mcp_31_an_agent_gets_its_own_servers_tools_and_no_one_else_s() {
 async fn tp_mcp_32_a_server_that_won_t_start_is_said_and_the_others_still_work() {
     let (hub, _) = hub();
     let grok = AgentId::from("grok");
-    hub.set(&grok, Path::new("/tmp"), vec![config("broken", &["x"]), config("notes", &["search"])]).await;
+    hub.set(
+        &grok,
+        Path::new("/tmp"),
+        vec![config("broken", &["x"]), config("notes", &["search"])],
+    )
+    .await;
     let (tools, said) = offered(&hub, &grok);
     assert_eq!(tools, ["mcp_notes_search"]);
-    assert!(said.iter().any(|s| s.contains("broken") && s.contains("handshake")), "{said:?}");
+    assert!(
+        said.iter()
+            .any(|s| s.contains("broken") && s.contains("handshake")),
+        "{said:?}"
+    );
     assert_eq!(hub.problems(&grok).len(), 1);
 }
 
@@ -185,14 +245,30 @@ async fn tp_mcp_33_a_changed_list_starts_the_servers_again_and_moves_the_version
     let (hub, fakes) = hub();
     let grok = AgentId::from("grok");
     let before = hub.version(&grok);
-    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search"])]).await;
+    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search"])])
+        .await;
     let first = hub.version(&grok);
     assert!(first > before);
-    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search", "create"])]).await;
-    assert!(hub.version(&grok) > first, "so the agent is built again for its next run");
-    assert_eq!(offered(&hub, &grok).0, ["mcp_notes_create", "mcp_notes_search"]);
+    hub.set(
+        &grok,
+        Path::new("/tmp"),
+        vec![config("notes", &["search", "create"])],
+    )
+    .await;
+    assert!(
+        hub.version(&grok) > first,
+        "so the agent is built again for its next run"
+    );
+    assert_eq!(
+        offered(&hub, &grok).0,
+        ["mcp_notes_create", "mcp_notes_search"]
+    );
     hub.set(&grok, Path::new("/tmp"), Vec::new()).await;
-    assert_eq!(offered(&hub, &grok).0, Vec::<String>::new(), "removed servers offer nothing");
+    assert_eq!(
+        offered(&hub, &grok).0,
+        Vec::<String>::new(),
+        "removed servers offer nothing"
+    );
     assert_eq!(*fakes.started.lock().expect("started"), ["notes", "notes"]);
 }
 
@@ -200,9 +276,11 @@ async fn tp_mcp_33_a_changed_list_starts_the_servers_again_and_moves_the_version
 async fn tp_mcp_34_the_same_list_again_starts_nothing() {
     let (hub, fakes) = hub();
     let grok = AgentId::from("grok");
-    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search"])]).await;
+    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search"])])
+        .await;
     let version = hub.version(&grok);
-    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search"])]).await;
+    hub.set(&grok, Path::new("/tmp"), vec![config("notes", &["search"])])
+        .await;
     assert_eq!(hub.version(&grok), version);
     assert_eq!(fakes.started.lock().expect("started").len(), 1);
 }
@@ -233,7 +311,8 @@ async fn tp_mcp_35_a_secret_that_can_t_be_read_keeps_the_server_from_starting() 
 
 #[tokio::test]
 async fn tp_mcp_36_a_changed_program_keeps_the_server_from_starting() {
-    let connector = ProcessConnector::new(lookup(&[("notes-mcp", "made-up-notes-token")]), Vec::new()); // gitleaks:allow
+    let connector =
+        ProcessConnector::new(lookup(&[("notes-mcp", "made-up-notes-token")]), Vec::new()); // gitleaks:allow
     let mut notes = config("notes", &[]);
     notes.program = PathBuf::from("/usr/bin/env");
     notes.sha256 = "0".repeat(64);

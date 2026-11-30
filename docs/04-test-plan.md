@@ -278,11 +278,18 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-24** Arguments that aren't a JSON object never reach the server
 - **TP-MCP-25** A tool's own error reaches the model as the tool failing, with the tool's words
 - **TP-MCP-26** A tool whose wire name would be over 64 characters, or taken by another tool, is left out and said
+- **TP-MCP-30** An agent's MCP servers are saved as TOML (`[[servers]]`: name, program by absolute path, the program's SHA-256 when added, arguments, secrets as `keychain:<item>`), read strictly and written back the same (`crates/corral-tools/tests/mcp_servers.rs`): unknown keys, bad names, a relative program, a bad hash, a NUL in an argument, a variable that isn't `UPPER_CASE` or is one Corral passes on, a bad reference, a name twice and more than 16 servers are refused
+- **TP-MCP-31** The hub gives each agent its own servers' tools and no one else's
+- **TP-MCP-32** A server that won't start is said and skipped; the agent's other servers still work
+- **TP-MCP-33** A changed list stops the old servers and starts the new ones, and moves the agent's version on so it's built again for its next run; an empty list offers nothing
+- **TP-MCP-34** The same list again starts nothing
+- **TP-MCP-35** A server whose secret can't be read from the Keychain doesn't start, and the problem names the variable
+- **TP-MCP-36** A server whose program changed since it was added doesn't start (T23)
 - **TP-MAN-01** Unknown keys rejected
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)
 - **TP-MAN-04** Launching an MCP server or ACP command asks once per (path, SHA-256); a changed binary asks again. For an ACP agent so far (`acp_launch.rs`): `AcpDriver::with_pin` runs the resolved program only while its SHA-256 matches, and a changed or missing one doesn't start; the asking is the manifest import's
-- **TP-MAN-05** An MCP server's `secrets` are Keychain references only: a literal value is rejected; at launch only the named variables reach that server's environment; the import summary lists them (T29)
+- **TP-MAN-05** An MCP server's `secrets` are Keychain references only: a literal value is rejected; at launch only the named variables reach that server's environment; the import summary lists them (T29). In the server list (`mcp_servers.rs`): a literal value where a reference belongs is refused, and the refusal never repeats it
 
 ### Secrets and IPC (protected)
 - **TP-SEC-01** After a full eval run, scan the DB, blobs, logs and exported traces for every test key: zero hits

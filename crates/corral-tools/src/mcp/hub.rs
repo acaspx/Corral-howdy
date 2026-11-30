@@ -1,0 +1,263 @@
+//! Each agent's MCP servers, kept running (TP-MCP-31..36). [`Hub::set`] starts an agent's
+//! servers (stopping the ones it had) when its list changes, and moves its version on so the
+//! agent is built again for its next run; [`Hub::offer`] puts the running servers' tools on the
+//! agent's gateway. A server that won't start is said and skipped; the others still work.
+//! [`ProcessConnector`] starts real servers: the secrets read from the Keychain at launch, the
+//! program run only while its SHA-256 matches.
+
+use super::rpc::one_line;
+use super::{McpClient, McpCommand, McpProcess, ServerConfig, ToolList, offer};
+use crate::{BoxFuture, ToolGateway};
+use corral_core::ids::AgentId;
+use corral_policy::Policy;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Reads a Keychain item's value by its name. An error says why, never the value.
+pub type SecretLookup = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
+/// How long a stopped server has before it's killed.
+const STOP_GRACE: Duration = Duration::from_secs(1);
+
+/// A server that started: its session, its tools, and its process if it has one.
+pub struct Connected {
+    /// The session.
+    pub client: Arc<McpClient>,
+    /// The tools it offered.
+    pub tools: ToolList,
+    /// The process, stopped when the server is.
+    pub process: Option<McpProcess>,
+}
+
+/// Starts a server.
+pub trait Connector: Send + Sync + 'static {
+    /// Starts `config`'s server in `cwd`, or says why it couldn't.
+    fn start(
+        &self,
+        config: &ServerConfig,
+        cwd: &Path,
+    ) -> BoxFuture<'static, Result<Connected, String>>;
+}
+
+struct Running {
+    client: Arc<McpClient>,
+    tools: ToolList,
+}
+
+#[derive(Default)]
+struct AgentServers {
+    configs: Vec<ServerConfig>,
+    cwd: PathBuf,
+    running: Vec<Running>,
+    processes: Vec<McpProcess>,
+    problems: Vec<String>,
+    version: u64,
+}
+
+/// Every agent's MCP servers.
+pub struct Hub {
+    connector: Arc<dyn Connector>,
+    agents: Mutex<HashMap<AgentId, AgentServers>>,
+    /// One change at a time, so two lists for an agent never start at once.
+    changing: tokio::sync::Mutex<()>,
+    versions: AtomicU64,
+}
+
+impl Hub {
+    /// A hub starting servers through `connector`.
+    pub fn new(connector: Arc<dyn Connector>) -> Arc<Self> {
+        Arc::new(Self {
+            connector,
+            agents: Mutex::new(HashMap::new()),
+            changing: tokio::sync::Mutex::new(()),
+            versions: AtomicU64::new(0),
+        })
+    }
+
+    /// Gives `agent` the servers in `configs`, run in `cwd`: the ones it had stop, and these
+    /// start. The same list in the same folder changes nothing.
+    pub async fn set(&self, agent: &AgentId, cwd: &Path, configs: Vec<ServerConfig>) {
+        let _one_at_a_time = self.changing.lock().await;
+        let old = {
+            let Ok(mut agents) = self.agents.lock() else {
+                eprintln!("corral: the MCP servers' state is poisoned; nothing changed");
+                return;
+            };
+            let current = agents.entry(agent.clone()).or_default();
+            if current.version > 0 && current.configs == configs && current.cwd == cwd {
+                return;
+            }
+            current.running.clear();
+            std::mem::take(&mut current.processes)
+        };
+        for mut process in old {
+            process.stop(STOP_GRACE).await;
+        }
+        let starts: Vec<_> = configs
+            .iter()
+            .map(|config| {
+                let start = self.connector.start(config, cwd);
+                (config.name.clone(), tokio::spawn(start))
+            })
+            .collect();
+        let mut next = AgentServers {
+            configs,
+            cwd: cwd.to_path_buf(),
+            ..AgentServers::default()
+        };
+        for (name, start) in starts {
+            match start.await {
+                Ok(Ok(connected)) => {
+                    next.running.push(Running {
+                        client: connected.client,
+                        tools: connected.tools,
+                    });
+                    next.processes.extend(connected.process);
+                }
+                Ok(Err(why)) => next.problems.push(format!("{name} didn't start: {why}")),
+                Err(e) => next.problems.push(format!("{name} didn't start: {e}")),
+            }
+        }
+        next.version = self.versions.fetch_add(1, Ordering::Relaxed) + 1;
+        match self.agents.lock() {
+            Ok(mut agents) => {
+                agents.insert(agent.clone(), next);
+            }
+            Err(_) => eprintln!("corral: the MCP servers' state is poisoned; {agent}'s are lost"),
+        }
+    }
+
+    /// Puts `agent`'s running servers' tools on `gateway`, trusted or not by `policy`. Returns
+    /// what's missing and why: servers that didn't start, and tools that couldn't be offered.
+    pub fn offer(
+        &self,
+        agent: &AgentId,
+        gateway: &mut ToolGateway,
+        policy: &Policy,
+    ) -> Vec<String> {
+        let Ok(agents) = self.agents.lock() else {
+            return vec!["the MCP servers' state is poisoned, so none is offered".into()];
+        };
+        let Some(servers) = agents.get(agent) else {
+            return Vec::new();
+        };
+        let mut said = servers.problems.clone();
+        for running in &servers.running {
+            said.extend(offer(
+                gateway,
+                Arc::clone(&running.client),
+                &running.tools,
+                policy,
+            ));
+        }
+        said
+    }
+
+    /// A number that moves on whenever `agent`'s servers change: 0 before they're first set.
+    /// A poisoned state reads as `u64::MAX`, so the agent is built again rather than kept.
+    pub fn version(&self, agent: &AgentId) -> u64 {
+        match self.agents.lock() {
+            Ok(agents) => agents.get(agent).map_or(0, |s| s.version),
+            Err(_) => u64::MAX,
+        }
+    }
+
+    /// Why `agent`'s servers that didn't start didn't.
+    pub fn problems(&self, agent: &AgentId) -> Vec<String> {
+        match self.agents.lock() {
+            Ok(agents) => agents
+                .get(agent)
+                .map(|s| s.problems.clone())
+                .unwrap_or_default(),
+            Err(_) => vec!["the MCP servers' state is poisoned".into()],
+        }
+    }
+
+    /// Stops every server (the app is quitting).
+    pub async fn stop_all(&self) {
+        let processes: Vec<McpProcess> = match self.agents.lock() {
+            Ok(mut agents) => agents
+                .values_mut()
+                .flat_map(|servers| {
+                    servers.running.clear();
+                    std::mem::take(&mut servers.processes)
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        for mut process in processes {
+            process.stop(STOP_GRACE).await;
+        }
+    }
+}
+
+/// Starts servers as child processes ([`McpProcess`]) with `parent`'s environment scrubbed and
+/// their secrets read through `lookup` at launch.
+pub struct ProcessConnector {
+    lookup: SecretLookup,
+    parent: Vec<(String, String)>,
+}
+
+impl ProcessConnector {
+    /// A connector reading secrets through `lookup`, passing on [`super::PASSED_ON`] from
+    /// `parent`.
+    pub fn new(lookup: SecretLookup, parent: Vec<(String, String)>) -> Self {
+        Self { lookup, parent }
+    }
+}
+
+impl Connector for ProcessConnector {
+    fn start(
+        &self,
+        config: &ServerConfig,
+        cwd: &Path,
+    ) -> BoxFuture<'static, Result<Connected, String>> {
+        let mut secrets = Vec::with_capacity(config.secrets.len());
+        for (var, item) in &config.secrets {
+            match (self.lookup)(item) {
+                Ok(value) => secrets.push((var.clone(), value)),
+                Err(why) => {
+                    let why = format!("{var} couldn't be read from the Keychain: {why}");
+                    return Box::pin(async move { Err(why) });
+                }
+            }
+        }
+        let command = McpCommand {
+            program: config.program.clone(),
+            sha256: config.sha256.clone(),
+            args: config.args.clone(),
+            cwd: cwd.to_path_buf(),
+            secrets,
+        };
+        let (name, parent) = (config.name.clone(), self.parent.clone());
+        Box::pin(async move {
+            let (mut process, stdout, stdin) =
+                McpProcess::spawn(&command, parent).map_err(|e| e.to_string())?;
+            let started = async {
+                let (client, _) = McpClient::connect(&name, stdout, stdin).await?;
+                let tools = client.tools().await?;
+                Ok::<_, super::McpError>((client, tools))
+            }
+            .await;
+            match started {
+                Ok((client, tools)) => Ok(Connected {
+                    client: Arc::new(client),
+                    tools,
+                    process: Some(process),
+                }),
+                Err(e) => {
+                    process.stop(STOP_GRACE).await;
+                    let said = one_line(&process.stderr_tail(), 280);
+                    Err(if said.is_empty() {
+                        e.to_string()
+                    } else {
+                        format!("{e} ({said})")
+                    })
+                }
+            }
+        })
+    }
+}

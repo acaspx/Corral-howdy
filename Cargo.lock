@@ -566,10 +566,12 @@ dependencies = [
  "cap-std",
  "corral-core",
  "corral-policy",
+ "serde",
  "serde_json",
  "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
+ "toml 1.2.3+spec-1.1.0",
  "unicode-normalization",
 ]
 
