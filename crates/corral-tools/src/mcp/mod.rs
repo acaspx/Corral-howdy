@@ -19,6 +19,7 @@ mod client;
 mod config;
 mod http;
 mod hub;
+pub mod oauth;
 mod offer;
 mod process;
 mod rpc;
