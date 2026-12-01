@@ -28,7 +28,7 @@ cap-std = "4"
 unicode-normalization = "0.1"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt", "macros", "io-util", "time"] }
+tokio = { version = "1", features = ["rt", "macros", "io-util", "time", "test-util"] }
 
 [lints]
 workspace = true

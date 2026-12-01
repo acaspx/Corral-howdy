@@ -418,3 +418,47 @@ async fn tp_mcp_55_a_list_that_can_t_be_used_is_shown_and_not_added_to() {
             .is_none()
     );
 }
+
+// ---- TP-MCP-78: remote servers survive the settings ---------------------------------------
+
+#[tokio::test]
+async fn tp_mcp_78_adding_or_removing_a_local_server_keeps_the_remote_ones() {
+    let w = world();
+    let dir = w.scratch.0.join("mcp-servers");
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("grok.toml"),
+        "[[remotes]]\nname = \"docs\"\nurl = \"https://mcp.example.com/mcp\"\ntoken = \"keychain:grok.docs.token\"\n",
+    )
+    .expect("list");
+    let program = program(&w, "#!/bin/sh\n");
+
+    w.servers
+        .add(&grok(), &w.scratch.0, form(&program))
+        .await
+        .expect("add");
+    let list = w.servers.load_list(&grok()).expect("list");
+    assert_eq!(list.servers.len(), 1);
+    assert_eq!(list.remotes.len(), 1, "{}", list_text(&w));
+    assert_eq!(list.remotes[0].url, "https://mcp.example.com/mcp");
+    assert_eq!(list.remotes[0].token.as_deref(), Some("grok.docs.token"));
+
+    w.servers
+        .remove(&grok(), &w.scratch.0, "notes")
+        .await
+        .expect("remove");
+    let list = w.servers.load_list(&grok()).expect("list");
+    assert!(list.servers.is_empty());
+    assert_eq!(list.remotes.len(), 1, "{}", list_text(&w));
+
+    // A remote server's name is taken for a local one too.
+    let mut taken = form(&program);
+    taken.name = "docs".into();
+    let why = w
+        .servers
+        .add(&grok(), &w.scratch.0, taken)
+        .await
+        .expect_err("name taken");
+    assert!(why.contains("docs"), "{why}");
+    assert_eq!(w.servers.load_list(&grok()).expect("list").remotes.len(), 1);
+}
