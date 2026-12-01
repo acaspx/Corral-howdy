@@ -39,6 +39,13 @@ the roster cleaned and bounded like any text crossing into Swift. Everything els
 on-device, nothing shipped or downloaded by Corral, only text crosses, the core decides. The
 voice eval scores both transcribers so the choice stays measured.
 
+## Amendment 2026-11-30 (later): back to `SpeechTranscriber`
+The next eval run heard nothing at all with `DictationTranscriber` (100% word error rate; every
+phrase empty), while `SpeechTranscriber` scored 15.3% again. Push-to-talk is back on
+`SpeechTranscriber`. The vocabulary plumbing stays (the engine ignores it), and the eval keeps
+trying `DictationTranscriber`, now with the audio converted to the format the analyzer asks for,
+for comparison. M6's exit is still open.
+
 ## Consequences
 - Nothing to download or update for speech; the language a user can speak is the system's.
 - Speech recognition is Apple's: Corral can't tune the model, and only the command phrase set's

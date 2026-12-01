@@ -2,12 +2,11 @@
 // The voice eval (M6's exit: word error rate ≤ 5% on the command phrase set; ADR-018), run on a
 // real Mac with Support/voice-eval.sh: the engine doesn't run on a virtual machine. Speaks
 // each phrase in Fixtures/voice/command-phrases.txt into a file with macOS's `say`, transcribes it
-// with Apple's on-device engine as push-to-talk uses it (`DictationTranscriber`, told to expect
-// Corral's command words and the agent names the phrases use), and scores the words. Prints every
-// phrase it missed and the rate, adds them to the GitHub job summary when there is one, and exits
-// non-zero over 5% or when anything fails: a check that can't run fails. It also scores
-// `SpeechTranscriber`, which can't be told what to expect, for comparison; that rate decides
-// nothing.
+// with Apple's on-device engine as push-to-talk uses it (`SpeechTranscriber`), and scores the
+// words. Prints every phrase it missed and the rate, adds them to the GitHub job summary when
+// there is one, and exits non-zero over 5% or when anything fails: a check that can't run fails.
+// It also scores `DictationTranscriber`, told to expect Corral's command words and the agent
+// names the phrases use, for comparison; that rate decides nothing.
 //
 //     Support/voice-eval.sh
 
@@ -41,10 +40,11 @@ struct CorralVoiceEval {
     /// The speech model's state, step by step, for the log: a runner without the model shows
     /// where getting it stopped.
     static func prepareModel() async throws {
-        guard let language = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else {
+        guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else {
             throw Failure("the speech engine has no English on this Mac")
         }
-        let transcriber = CorralAppleSpeech.dictation(language)
+        let transcriber = SpeechTranscriber(
+            locale: language, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
         print("Speech: \(language.identifier), bundle \(Bundle.main.bundleIdentifier ?? "none")")
         let before = await AssetInventory.status(forModules: [transcriber])
         print("Speech: model \(before)")
@@ -80,16 +80,18 @@ struct CorralVoiceEval {
         let vocabulary = CorralSpeechVocabulary.strings(names: agents)
         var scores: [CorralWordErrors.Score] = []
         var compared: [CorralWordErrors.Score] = []
+        var comparedSilent = 0
         var misses: [(said: String, heard: String, errors: Int)] = []
         for (index, phrase) in phrases.enumerated() {
             let file = folder.appendingPathComponent("\(index).aiff")
             try say(phrase, into: file)
-            let heard = try await CorralAppleSpeech.transcribe(file: file, model: .dictation, vocabulary: vocabulary)
+            let heard = try await CorralAppleSpeech.transcribe(file: file, model: .speech)
             let score = CorralWordErrors.score(said: phrase, heard: heard)
             scores.append(score)
             if score.errors > 0 { misses.append((phrase, heard, score.errors)) }
-            let other = try await CorralAppleSpeech.transcribe(file: file, model: .speech)
+            let other = try await CorralAppleSpeech.transcribe(file: file, model: .dictation, vocabulary: vocabulary)
             compared.append(CorralWordErrors.score(said: phrase, heard: other))
+            if CorralWordErrors.words(other).isEmpty { comparedSilent += 1 }
         }
         let total = CorralWordErrors.Score.total(scores)
         let other = CorralWordErrors.Score.total(compared)
@@ -98,9 +100,9 @@ struct CorralVoiceEval {
         var report = [
             "## Voice eval: \(passed ? "passed" : "failed")",
             "",
-            "Word error rate \(rate) on \(phrases.count) command phrases (\(total.errors) errors in \(total.words) words; the limit is 5%), with DictationTranscriber expecting Corral's words.",
+            "Word error rate \(rate) on \(phrases.count) command phrases (\(total.errors) errors in \(total.words) words; the limit is 5%), with SpeechTranscriber, as push-to-talk uses it.",
             "",
-            "For comparison, SpeechTranscriber, which can't be told what to expect: \(String(format: "%.1f%%", other.rate * 100)) (\(other.errors) errors).",
+            "For comparison, DictationTranscriber expecting Corral's words: \(String(format: "%.1f%%", other.rate * 100)) (\(other.errors) errors; heard nothing in \(comparedSilent) of \(phrases.count) phrases).",
         ]
         if !misses.isEmpty {
             report += ["", "| Said | Heard | Errors |", "| --- | --- | --- |"]
