@@ -8,14 +8,18 @@
 //! - [`choose_client`], [`authorization_request`], [`Pending::code`], [`exchange`], [`refresh`]:
 //!   the sign-in itself, PKCE `S256`, `state` and `iss` checked, tokens for the `resource`
 //!   (TP-MCP-86..91).
+//! - [`Callback`] and [`sign_in`]: the loopback callback and the whole sign-in, from the
+//!   server's 401 to tokens (TP-MCP-92..94).
 //!
 //! Everything a server sends is untrusted: bounded ([`MAX_METADATA`]) and never quoted in an
 //! error. Every address is HTTPS, or plain HTTP only when the MCP server itself is on this Mac.
 
+mod callback;
 mod challenge;
 mod discovery;
 mod flow;
 
+pub use callback::{CALLBACK_PATH, Callback};
 pub use challenge::Challenge;
 pub use discovery::{AuthServer, Discovered, discover};
 pub use flow::{
@@ -59,6 +63,50 @@ pub trait Fetch: Send + Sync {
         let url = url.to_owned();
         Box::pin(async move { Err(format!("can't POST to {url}")) })
     }
+
+    /// The `WWW-Authenticate` header of the MCP server at `url`'s answer to a request without a
+    /// token, if it answered 401 with one. A fetcher that can't ask says none, and discovery uses
+    /// the well-known addresses.
+    fn challenge(&self, _url: &str) -> BoxFuture<'static, Result<Option<String>, String>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+/// How long a sign-in waits for the user in the browser.
+pub const SIGN_IN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// Signs in to the MCP server at `server_url`: its 401's challenge, discovery, a loopback
+/// callback, Corral's client ID, the browser opened with `open`, the answer within `timeout`,
+/// and the code exchanged for tokens. Only ever started by the user (ADR-019).
+pub async fn sign_in(
+    fetch: &dyn Fetch,
+    server_url: &str,
+    open: &(dyn Fn(&str) -> Result<(), String> + Send + Sync),
+    timeout: std::time::Duration,
+) -> Result<SignIn, OAuthError> {
+    let challenge = match fetch.challenge(server_url).await {
+        Ok(Some(header)) => Challenge::parse(&header),
+        // No challenge: the well-known addresses are tried.
+        Ok(None) => None,
+        Err(e) => {
+            eprintln!(
+                "corral: couldn't get the MCP server's sign-in challenge ({e}); trying its well-known addresses"
+            );
+            None
+        }
+    };
+    let found = discover(fetch, server_url, challenge.as_ref()).await?;
+    let callback = Callback::bind().await?;
+    let redirect = callback.redirect_uri();
+    let client_id = choose_client(fetch, &found.server, &redirect).await?;
+    let (url, pending) = authorization_request(&found, &client_id, &redirect)?;
+    open(&url).map_err(OAuthError::Browser)?;
+    let code = callback.wait(&pending, timeout).await?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| OAuthError::BadToken("this Mac's clock is before 1970".into()))?
+        .as_secs();
+    exchange(fetch, &pending, &code, now).await
 }
 
 /// Why signing in to an MCP server couldn't go on. Never holds what a server sent, nor a token.
@@ -100,4 +148,10 @@ pub enum OAuthError {
     /// The tokens can't be refreshed: the user signs in again.
     #[error("the sign-in has ended. Sign in again.")]
     SignInAgain,
+    /// The browser couldn't be opened.
+    #[error("couldn't open the browser to sign in: {0}")]
+    Browser(String),
+    /// The user didn't finish signing in in time.
+    #[error("the sign-in wasn't finished in time. Try again.")]
+    TimedOut,
 }

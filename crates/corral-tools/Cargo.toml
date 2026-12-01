@@ -22,7 +22,8 @@ reqwest = { version = "0.13", default-features = false, features = ["native-tls"
 url = "2"
 # Checkpoints wait for an answer, a timeout or Stop; MCP servers run as child processes and talk
 # newline-delimited JSON-RPC over their pipes.
-tokio = { version = "1", features = ["sync", "time", "macros", "rt", "io-util", "process"] }
+# OAuth sign-in (ADR-019) waits for the browser on a loopback listener.
+tokio = { version = "1", features = ["sync", "time", "macros", "rt", "io-util", "process", "net"] }
 # An MCP server's program runs only while its SHA-256 is the one recorded (TP-MAN-04, T23).
 sha2 = "0.11"
 # OAuth sign-in (ADR-019): PKCE verifiers and `state` from the system's random source, encoded

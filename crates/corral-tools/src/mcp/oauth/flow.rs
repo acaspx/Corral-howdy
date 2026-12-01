@@ -177,6 +177,16 @@ pub fn authorization_request(
 }
 
 impl Pending {
+    /// Whether the answer's `query` carries this sign-in's `state`: one that doesn't is from a
+    /// stale tab or another page, and the wait goes on.
+    pub fn is_for(&self, query: &str) -> bool {
+        let states: Vec<String> = url::form_urlencoded::parse(query.as_bytes())
+            .filter(|(k, _)| k == "state")
+            .map(|(_, v)| v.into_owned())
+            .collect();
+        matches!(states.as_slice(), [state] if same(state, &self.state))
+    }
+
     /// The code in the answer's `query` (the redirect's query string), once its `state` and
     /// `iss` check out; else why not.
     pub fn code(&self, query: &str) -> Result<String, OAuthError> {
