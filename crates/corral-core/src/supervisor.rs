@@ -415,6 +415,8 @@ struct Inner {
     ledger: Arc<SpendLedger>,
     /// The soft limit for runs deployed from now on (TP-BUD-02), if any.
     soft_limit: Mutex<Option<u64>>,
+    /// Agents' own per-run caps, each below `budget`'s (TP-CUS-04).
+    run_caps: Mutex<HashMap<AgentId, u64>>,
     driver: Arc<dyn RunDriver>,
     log: Arc<dyn EventLog>,
     clock: Arc<dyn Clock>,
@@ -467,6 +469,7 @@ impl Supervisor {
             budget,
             ledger,
             soft_limit: Mutex::new(None),
+            run_caps: Mutex::new(HashMap::new()),
             driver,
             log,
             clock,
@@ -492,13 +495,44 @@ impl Supervisor {
         *soft = soft_micro_usd;
     }
 
+    /// Sets `agent`'s own cap for each run deployed from now on (a custom agent's manifest's,
+    /// TP-CUS-04). It only ever lowers the supervisor's cap; `None` goes back to it.
+    pub fn set_run_cap(&self, agent: &AgentId, cap_micro_usd: Option<u64>) {
+        let mut caps = self
+            .0
+            .run_caps
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match cap_micro_usd {
+            Some(cap) if cap < self.0.budget.per_run_cap_micro_usd => {
+                caps.insert(agent.clone(), cap);
+            }
+            Some(_) | None => {
+                caps.remove(agent);
+            }
+        }
+    }
+
+    /// The cap each of `agent`'s runs gets: its own, else the supervisor's.
+    pub fn run_cap(&self, agent: &AgentId) -> u64 {
+        let caps = self
+            .0
+            .run_caps
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        caps.get(agent)
+            .copied()
+            .unwrap_or(self.0.budget.per_run_cap_micro_usd)
+            .min(self.0.budget.per_run_cap_micro_usd)
+    }
+
     /// Logs `run.queued`, then starts the run now or queues it behind the concurrency limit.
     pub fn deploy(&self, request: RunRequest) -> Result<(), SupervisorError> {
         let mut state = self.lock()?;
         if state.known.contains_key(&request.run_id) {
             return Err(SupervisorError::DuplicateRun(request.run_id));
         }
-        let mut budget = RunBudget::new(self.0.budget.per_run_cap_micro_usd);
+        let mut budget = RunBudget::new(self.run_cap(&request.agent_id));
         let soft = *self
             .0
             .soft_limit
