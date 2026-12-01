@@ -36,6 +36,7 @@
     "allow-remove-mcp-server",
     "allow-approve-mcp-server",
     "allow-set-mcp-tool-rule",
-    "allow-set-mcp-trusted"
+    "allow-set-mcp-trusted",
+    "allow-add-mcp-remote"
   ]
 }

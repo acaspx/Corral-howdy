@@ -457,9 +457,9 @@ export function mcpServer(over: Partial<McpServerView> = {}): McpServerView {
 /** Grok with `servers`, Claude and GPT with none. */
 export function mcpViews(servers: McpServerView[] = [mcpServer()], problem: string | null = null): McpAgentView[] {
   return [
-    { agent: "grok", agentName: "Grok", servers, problem },
-    { agent: "claude", agentName: "Claude", servers: [], problem: null },
-    { agent: "gpt", agentName: "GPT", servers: [], problem: null },
+    { agent: "grok", agentName: "Grok", servers, remotes: [], problem },
+    { agent: "claude", agentName: "Claude", servers: [], remotes: [], problem: null },
+    { agent: "gpt", agentName: "GPT", servers: [], remotes: [], problem: null },
   ];
 }
 

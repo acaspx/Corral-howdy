@@ -471,9 +471,13 @@ agent: string,
  */
 agentName: string,
 /**
- * Its servers, in the list's order.
+ * Its servers on this Mac, in the list's order.
  */
 servers: Array<McpServerView>,
+/**
+ * Its remote servers, in the list's order.
+ */
+remotes: Array<McpRemoteView>,
 /**
  * Why its list can't be used, if it can't.
  */
@@ -512,6 +516,50 @@ problem: string | null,
  * Its tools while it runs.
  */
 tools: Array<McpToolView>, };
+
+export type McpRemoteView = {
+/**
+ * Its name.
+ */
+name: string,
+/**
+ * Its address: the only place its token is sent.
+ */
+url: string,
+/**
+ * Whether it has a token in the Keychain. Never the token.
+ */
+hasToken: boolean,
+/**
+ * Whether its output is trusted (it doesn't taint the run).
+ */
+trusted: boolean,
+/**
+ * Whether it's connected.
+ */
+running: boolean,
+/**
+ * Why it didn't connect, if it didn't.
+ */
+problem: string | null,
+/**
+ * Its tools while it's connected.
+ */
+tools: Array<McpToolView>, };
+
+export type McpRemoteForm = {
+/**
+ * Its name: 1 to 64 of a-z, 0-9, - and _.
+ */
+name: string,
+/**
+ * Its address: HTTPS, or plain HTTP only to this Mac.
+ */
+url: string,
+/**
+ * Its token, if it needs one: sent as a bearer token to `url` only, kept in the Keychain.
+ */
+token: string | null, };
 
 export type McpToolView = {
 /**

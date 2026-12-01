@@ -3,7 +3,8 @@
 //! started, checked and spoken to is `corral_tools::mcp`'s.
 //!
 //! - **Where:** an agent's list is `<app data>/mcp-servers/<agent>.toml`
-//!   (`corral_tools::mcp::servers_from_toml`). No file means no servers.
+//!   (`corral_tools::mcp::list_from_toml`): servers on this Mac and remote ones. No file means no
+//!   servers.
 //! - **Fail closed:** a list that can't be used gives that agent no servers (the ones it had stop)
 //!   and its tools say why, never quoting the file's secrets.
 //! - **Running:** the hub starts an agent's servers in its folder, its secrets read from the
@@ -18,7 +19,10 @@ use corral_core::ids::AgentId;
 use corral_policy::{Policy, Profile};
 use corral_secrets::{McpSecrets, MemoryMcpSecrets, Provider, Secret};
 use corral_tools::ToolGateway;
-use corral_tools::mcp::{Hub, McpList, ServerConfig, list_from_toml, list_to_toml, sha256_file};
+use corral_tools::mcp::{
+    Hub, McpList, RemoteConfig, ServerConfig, ServerStatus, list_from_toml, list_to_toml,
+    sha256_file,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -190,18 +194,69 @@ impl McpServers {
         Ok(())
     }
 
-    /// Removes `name` from `agent`'s list, stops it and deletes its secrets.
+    /// Adds `form`'s remote server to `agent`'s list and starts the list in `cwd` (TP-MCP-56,
+    /// 57). Its address is checked as the list's is on load: HTTPS, or plain HTTP only to this
+    /// Mac. Its token, if it has one, goes to its own Keychain item, `<agent>.<server>.token`,
+    /// and the list keeps only a reference (T29). A blank token is none. A server that can't be
+    /// added changes nothing, and the refusal never holds the token.
+    pub async fn add_remote(
+        &self,
+        agent: &AgentId,
+        cwd: &Path,
+        form: McpRemoteForm,
+    ) -> Result<(), String> {
+        let _one = self.editing.lock().await;
+        let mut list = self
+            .load_list(agent)
+            .map_err(|why| format!("{why}. Fix or remove that file before adding a server."))?;
+        let taken = list.servers.iter().any(|server| server.name == form.name)
+            || list.remotes.iter().any(|remote| remote.name == form.name);
+        if taken {
+            return Err(format!("There's already a server called {:?}.", form.name));
+        }
+        let token = match form.token.filter(|token| !token.trim().is_empty()) {
+            None => None,
+            Some(token) => {
+                let item = format!("{agent}.{}.token", form.name);
+                let secret = Secret::token(token).map_err(|e| format!("The token: {e}"))?;
+                Some((item, secret))
+            }
+        };
+        list.remotes.push(RemoteConfig {
+            name: form.name,
+            url: form.url,
+            token: token.as_ref().map(|(item, _)| item.clone()),
+        });
+        // The list as it will be read back: every check, before anything is kept.
+        let text = checked_text(&list)?;
+        if let Some((item, secret)) = &token {
+            self.secrets
+                .set_mcp(item, secret)
+                .map_err(|e| format!("Couldn't keep the token in the Keychain: {e}"))?;
+        }
+        if let Err(why) = self.save(agent, &text) {
+            self.forget(token.iter().map(|(item, _)| item.as_str()));
+            return Err(why);
+        }
+        self.start(agent, cwd).await;
+        Ok(())
+    }
+
+    /// Removes `name` from `agent`'s list, on this Mac or remote, stops it and deletes its
+    /// secrets.
     pub async fn remove(&self, agent: &AgentId, cwd: &Path, name: &str) -> Result<(), String> {
         let _one = self.editing.lock().await;
         let mut list = self.load_list(agent)?;
-        let at = list
-            .servers
-            .iter()
-            .position(|server| server.name == name)
-            .ok_or_else(|| format!("There's no server called {name:?}."))?;
-        let removed = list.servers.remove(at);
+        let secrets: Vec<String> =
+            if let Some(at) = list.servers.iter().position(|server| server.name == name) {
+                list.servers.remove(at).secrets.into_values().collect()
+            } else if let Some(at) = list.remotes.iter().position(|remote| remote.name == name) {
+                list.remotes.remove(at).token.into_iter().collect()
+            } else {
+                return Err(format!("There's no server called {name:?}."));
+            };
         self.save(agent, &checked_text(&list)?)?;
-        self.forget(removed.secrets.values().map(String::as_str));
+        self.forget(secrets.iter().map(String::as_str));
         self.start(agent, cwd).await;
         Ok(())
     }
@@ -211,6 +266,11 @@ impl McpServers {
     pub async fn approve(&self, agent: &AgentId, cwd: &Path, name: &str) -> Result<(), String> {
         let _one = self.editing.lock().await;
         let mut list = self.load_list(agent)?;
+        if list.remotes.iter().any(|remote| remote.name == name) {
+            return Err(format!(
+                "{name} is a remote server: there's no program on this Mac to approve."
+            ));
+        }
         let server = list
             .servers
             .iter_mut()
@@ -225,42 +285,30 @@ impl McpServers {
 
     /// `agent`'s servers as the settings show them, under `policy`: never a secret's value.
     pub fn view(&self, agent: &AgentId, agent_name: &str, policy: &Policy) -> McpAgentView {
-        let list = match self.load(agent) {
+        let list = match self.load_list(agent) {
             Ok(list) => list,
             Err(why) => {
                 return McpAgentView {
                     agent: agent.as_str().to_owned(),
                     agent_name: agent_name.to_owned(),
                     servers: Vec::new(),
+                    remotes: Vec::new(),
                     problem: Some(why),
                 };
             }
         };
         let status = self.hub.status(agent);
+        let found = |name: &str| status.iter().find(|s| s.name == name);
         let servers = list
+            .servers
             .into_iter()
             .map(|config| {
-                let found = status.iter().find(|s| s.name == config.name);
+                let found = found(&config.name);
                 McpServerView {
                     trusted: !policy.mcp_taints(&config.name),
                     running: found.is_some_and(|s| s.problem.is_none()),
                     problem: found.and_then(|s| s.problem.clone()),
-                    tools: found
-                        .map(|s| {
-                            s.tools
-                                .iter()
-                                .map(|tool| McpToolView {
-                                    id: tool.id.clone(),
-                                    name: tool.title.clone().unwrap_or_else(|| tool.name.clone()),
-                                    description: tool.description.clone(),
-                                    read_only_hint: tool.read_only_hint,
-                                    own: policy.mcp_rule(&tool.id).map(RuleChoice::from),
-                                    rule: policy.mcp_effective(&tool.id).into(),
-                                    default: policy.effective(ActionClass::McpCall).rule.into(),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
+                    tools: tool_views(found, policy),
                     secrets: config.secrets.keys().cloned().collect(),
                     program: config.program.display().to_string(),
                     args: config.args,
@@ -268,10 +316,27 @@ impl McpServers {
                 }
             })
             .collect();
+        let remotes = list
+            .remotes
+            .into_iter()
+            .map(|remote| {
+                let found = found(&remote.name);
+                McpRemoteView {
+                    trusted: !policy.mcp_taints(&remote.name),
+                    running: found.is_some_and(|s| s.problem.is_none()),
+                    problem: found.and_then(|s| s.problem.clone()),
+                    tools: tool_views(found, policy),
+                    has_token: remote.token.is_some(),
+                    url: remote.url,
+                    name: remote.name,
+                }
+            })
+            .collect();
         McpAgentView {
             agent: agent.as_str().to_owned(),
             agent_name: agent_name.to_owned(),
             servers,
+            remotes,
             problem: None,
         }
     }
@@ -316,6 +381,26 @@ impl McpServers {
             Err(_) => eprintln!("corral: the MCP server lists' state is poisoned"),
         }
     }
+}
+
+/// A running server's tools as the settings show them, under `policy`.
+fn tool_views(found: Option<&ServerStatus>, policy: &Policy) -> Vec<McpToolView> {
+    found
+        .map(|s| {
+            s.tools
+                .iter()
+                .map(|tool| McpToolView {
+                    id: tool.id.clone(),
+                    name: tool.title.clone().unwrap_or_else(|| tool.name.clone()),
+                    description: tool.description.clone(),
+                    read_only_hint: tool.read_only_hint,
+                    own: policy.mcp_rule(&tool.id).map(RuleChoice::from),
+                    rule: policy.mcp_effective(&tool.id).into(),
+                    default: policy.effective(ActionClass::McpCall).rule.into(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// `list` as TOML, once it reads back as the same list: every check the file gets on load.
@@ -378,6 +463,26 @@ pub struct McpServerView {
     pub tools: Vec<McpToolView>,
 }
 
+/// One of an agent's remote servers, as the settings show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpRemoteView {
+    /// Its name.
+    pub name: String,
+    /// Its address: the only place its token is sent.
+    pub url: String,
+    /// Whether it has a token in the Keychain. Never the token.
+    pub has_token: bool,
+    /// Whether its output is trusted (it doesn't taint the run).
+    pub trusted: bool,
+    /// Whether it's connected.
+    pub running: bool,
+    /// Why it didn't connect, if it didn't.
+    pub problem: Option<String>,
+    /// Its tools while it's connected.
+    pub tools: Vec<McpToolView>,
+}
+
 /// One agent's servers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -386,8 +491,10 @@ pub struct McpAgentView {
     pub agent: String,
     /// Its name.
     pub agent_name: String,
-    /// Its servers, in the list's order.
+    /// Its servers on this Mac, in the list's order.
     pub servers: Vec<McpServerView>,
+    /// Its remote servers, in the list's order.
+    pub remotes: Vec<McpRemoteView>,
     /// Why its list can't be used, if it can't.
     pub problem: Option<String>,
 }
@@ -423,6 +530,28 @@ pub struct McpServerForm {
     pub args: Vec<String>,
     /// Its secrets.
     pub secrets: Vec<McpSecretEntry>,
+}
+
+/// A remote server to add.
+#[derive(Clone, PartialEq, Eq, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpRemoteForm {
+    /// Its name: 1 to 64 of a-z, 0-9, - and _.
+    pub name: String,
+    /// Its address: HTTPS, or plain HTTP only to this Mac.
+    pub url: String,
+    /// Its token, if it needs one: sent as a bearer token to `url` only, kept in the Keychain.
+    pub token: Option<String>,
+}
+
+impl std::fmt::Debug for McpRemoteForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpRemoteForm")
+            .field("name", &self.name)
+            .field("url", &self.url)
+            .field("token", &self.token.as_ref().map(|_| "…"))
+            .finish()
+    }
 }
 
 // ---- Commands -----------------------------------------------------------------------------
@@ -485,6 +614,19 @@ pub async fn add_mcp_server(
     let card = card(&app, &agent)?;
     let cwd = folder(&app, &card)?;
     servers(&app).add(&card.id, &cwd, server).await?;
+    Ok(views(&app))
+}
+
+/// Adds a remote server to an agent and starts it.
+#[tauri::command]
+pub async fn add_mcp_remote(
+    app: AppHandle,
+    agent: String,
+    remote: McpRemoteForm,
+) -> Result<Vec<McpAgentView>, String> {
+    let card = card(&app, &agent)?;
+    let cwd = folder(&app, &card)?;
+    servers(&app).add_remote(&card.id, &cwd, remote).await?;
     Ok(views(&app))
 }
 
