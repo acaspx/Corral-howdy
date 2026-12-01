@@ -18,6 +18,7 @@ import type {
 } from "../bindings";
 import type { ChatGptApi, ChatGptStatus } from "../chatgptApi";
 import type { ClaudeCodeApi, ClaudeCodeStatus } from "../claudeCodeApi";
+import type { CustomAgentsApi, CustomAgentView, ManifestPreview } from "../customAgentsApi";
 import type { McpAgentView, McpApi, McpRemoteView, McpServerView } from "../mcpServersApi";
 import type { CorralSettingsApi } from "../corralSettingsApi";
 import type { KeyApi } from "../keys";
@@ -504,6 +505,71 @@ export function mcpApi(views: McpAgentView[] = mcpViews(), over: Partial<McpApi>
     approve: async () => views,
     setRule: async () => views,
     setTrusted: async () => views,
+    ...over,
+  };
+}
+
+// ---- Imported agents ------------------------------------------------------------------------
+
+/** Scout, imported from a manifest: an Anthropic researcher with one MCP server. */
+export function customAgent(over: Partial<CustomAgentView> = {}): CustomAgentView {
+  return {
+    agent: "custom-scout",
+    name: "Scout",
+    provider: "Anthropic",
+    model: "claude-haiku-5-5",
+    persona: "You research topics and return cited summaries.",
+    items: [
+      { text: "Runs on Anthropic, model claude-haiku-5-5", change: "added" },
+      { text: "Writes files in its folder without asking", change: "wider" },
+      { text: "Launches MCP server notes: /opt/homebrew/bin/notes-mcp", change: "added" },
+      { text: "Spends up to $0.05 a run", change: "added" },
+    ],
+    servers: [
+      {
+        name: "notes",
+        program: "/opt/homebrew/bin/notes-mcp",
+        sha256: "9c2e4f1a7b3d5e8c0a6f2b4d9e1c7a3f5b8d0e2c4a6f8b1d3e5c7a9f0b2d4e6c",
+      },
+    ],
+    hasIcon: true,
+    keyConnected: true,
+    ...over,
+  };
+}
+
+/** What importing Scout's manifest would add. */
+export function manifestPreview(over: Partial<ManifestPreview> = {}): ManifestPreview {
+  const scout = customAgent();
+  return {
+    ticket: "preview-1",
+    agent: scout.agent,
+    name: scout.name,
+    provider: scout.provider,
+    model: scout.model,
+    persona: scout.persona,
+    replaces: false,
+    widens: true,
+    items: scout.items,
+    servers: scout.servers,
+    hasIcon: true,
+    missingSecrets: [],
+    notes: [],
+    ...over,
+  };
+}
+
+/** The imported agents' commands, starting with `agents`; choosing gives `preview`. */
+export function customAgentsApi(
+  agents: CustomAgentView[] = [],
+  preview: ManifestPreview | null = manifestPreview(),
+  over: Partial<CustomAgentsApi> = {},
+): CustomAgentsApi {
+  return {
+    list: async () => agents,
+    choose: async () => preview,
+    import: async () => [customAgent()],
+    remove: async (agent) => agents.filter((a) => a.agent !== agent),
     ...over,
   };
 }
