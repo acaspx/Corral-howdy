@@ -10,7 +10,7 @@
 use corral_core::domain::Risk;
 use corral_core::ids::AgentId;
 use corral_core::mention::Addressee;
-use corral_core::voice::{Spoken, hear, voice_cant_approve};
+use corral_core::voice::{Spoken, hear, understood, voice_cant_approve};
 
 fn agent(id: &str, name: &str) -> Addressee {
     Addressee {
@@ -171,4 +171,135 @@ fn tp_voice_04_a_refused_voice_approval_says_what_to_do_instead() {
     let critical = voice_cant_approve(Risk::Critical).expect("nor critical");
     assert!(critical.contains("Touch ID"), "{critical}");
     assert_eq!(voice_cant_approve(Risk::Normal), None);
+}
+
+// ---- TP-VOICE-08: sound-alike names (decided 2026-11-30) -----------------------------------
+// Apple's engine hears "Grok" as "grock" and "Claude" as "claw", "clot", "clog" or "clawed". A
+// word that sounds like exactly one agent's name names it in stop, pause, deny and a task; the
+// bar's line then says who was stopped, paused, denied or sent to. Approve still needs the name
+// itself: deny only ever stops an action, approve lets one go ahead.
+
+fn the_four() -> Vec<Addressee> {
+    vec![
+        agent("grok", "Grok"),
+        agent("claude", "Claude"),
+        agent("gpt", "GPT"),
+        agent("claude-code", "Claude Code"),
+    ]
+}
+
+#[test]
+fn tp_voice_08_a_sound_alike_names_its_agent_in_stop_pause_and_a_task() {
+    let four = the_four();
+    assert_eq!(hear("stop grock", &four), Spoken::Stop(ids(&["grok"])));
+    assert_eq!(
+        hear("stop grock and claude code", &four),
+        Spoken::Stop(ids(&["grok", "claude-code"]))
+    );
+    assert_eq!(
+        hear("pause claw code", &four),
+        Spoken::Pause(ids(&["claude-code"]))
+    );
+    assert_eq!(
+        hear("pause clot and gpt", &four),
+        Spoken::Pause(ids(&["claude", "gpt"]))
+    );
+    assert_eq!(
+        hear("deploy clawed code to check the build", &four),
+        Spoken::Task {
+            agents: ids(&["claude-code"]),
+            task: "check the build".into(),
+        }
+    );
+    assert_eq!(
+        hear("ask grock and gpt to review the poll request", &four),
+        Spoken::Task {
+            agents: ids(&["grok", "gpt"]),
+            task: "review the poll request".into(),
+        },
+        "the task is kept as said"
+    );
+    assert_eq!(
+        hear("paws grock", &four),
+        Spoken::Pause(ids(&["grok"])),
+        "paws sounds like pause"
+    );
+}
+
+#[test]
+fn tp_voice_08_deny_takes_a_sound_alike_and_approve_needs_the_name_itself() {
+    let four = the_four();
+    assert_eq!(hear("approve grock", &four), dictation("approve grock"));
+    assert_eq!(
+        hear("approve claw code", &four),
+        dictation("approve claw code")
+    );
+    assert_eq!(
+        hear("approve Grok", &four),
+        Spoken::Approve(AgentId::from("grok"))
+    );
+    assert_eq!(
+        hear("deny grock", &four),
+        Spoken::Deny(AgentId::from("grok"))
+    );
+    assert_eq!(
+        hear("deny clog code", &four),
+        Spoken::Deny(AgentId::from("claude-code"))
+    );
+    assert_eq!(
+        hear("deny grock and gpt", &four),
+        dictation("deny grock and gpt"),
+        "one agent"
+    );
+}
+
+#[test]
+fn tp_voice_08_a_word_that_isnt_close_or_sounds_like_two_agents_stays_dictation() {
+    let four = the_four();
+    for said in [
+        "stop Bob",
+        "stop crack",
+        "stop gold",
+        "stop gpd",
+        "pause cloudy days",
+    ] {
+        assert_eq!(hear(said, &four), dictation(said), "{said}");
+    }
+    let twins = vec![agent("grok", "Grok"), agent("groq", "Groq")];
+    assert_eq!(hear("stop grock", &twins), dictation("stop grock"));
+    assert_eq!(
+        hear("stop Groq", &twins),
+        Spoken::Stop(ids(&["groq"])),
+        "the name itself"
+    );
+}
+
+#[test]
+fn tp_voice_08_understood_is_the_phrase_with_its_sound_alikes_as_the_names() {
+    let four = the_four();
+    assert_eq!(
+        understood("stop grock and claude code", &four),
+        "stop Grok and claude code"
+    );
+    assert_eq!(understood("paws grock", &four), "pause Grok");
+    assert_eq!(
+        understood("pause clot and gpt", &four),
+        "pause Claude and gpt"
+    );
+    assert_eq!(
+        understood("deploy clawed code to check the build", &four),
+        "deploy Claude Code to check the build"
+    );
+    assert_eq!(
+        understood("ask grock to summarize the read", &four),
+        "ask Grok to summarize the read",
+        "a task's words are kept"
+    );
+    assert_eq!(understood("deny clog code", &four), "deny Claude Code");
+    assert_eq!(
+        understood("approve grock", &four),
+        "approve grock",
+        "not a command"
+    );
+    assert_eq!(understood("summarize grock", &four), "summarize grock");
 }
