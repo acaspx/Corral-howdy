@@ -13,6 +13,7 @@ use crate::agent_names::AgentNames;
 use crate::agent_policies::{PolicyEditor, RuleChoice};
 use corral_adapters::catalog::agent_for;
 use corral_core::corral_view::AgentCard;
+use corral_core::domain::ActionClass;
 use corral_core::ids::AgentId;
 use corral_policy::{Policy, Profile};
 use corral_secrets::{McpSecrets, MemoryMcpSecrets, Provider, Secret};
@@ -244,6 +245,7 @@ impl McpServers {
                                     read_only_hint: tool.read_only_hint,
                                     own: policy.mcp_rule(&tool.id).map(RuleChoice::from),
                                     rule: policy.mcp_effective(&tool.id).into(),
+                                    default: policy.effective(ActionClass::McpCall).rule.into(),
                                 })
                                 .collect()
                         })
@@ -339,6 +341,8 @@ pub struct McpToolView {
     pub own: Option<RuleChoice>,
     /// What the policy does with a call to it.
     pub rule: RuleChoice,
+    /// What it would do without the tool's own rule: the agent's `mcp.call` rule.
+    pub default: RuleChoice,
 }
 
 /// One of an agent's servers, as the settings show it.

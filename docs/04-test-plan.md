@@ -298,6 +298,12 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-53** Approving records the program as it is now and starts the server again
 - **TP-MCP-54** A tool's rule and a server's trust are saved in the agent's policy, which bumps its version so it's built again; a bad tool name, an unknown agent or a policy that can't be used is refused
 - **TP-MCP-55** A list that can't be used is shown with why, and isn't added to
+- **TP-MCP-60** The main window's MCP servers section (`apps/desktop/src/McpServers.test.tsx`) shows each agent's servers: running, starting or not running with why, the program, the secrets by variable name only, and each tool with its description, the server's read-only hint (said to be a hint, not a rule) and its rule
+- **TP-MCP-61** A tool's rule is sent by its `<server>/<tool>` name; Default clears the tool's own rule and shows what the agent's MCP default is
+- **TP-MCP-62** Trusting a server's output is a switch, off by default
+- **TP-MCP-63** Adding a server sends its name, program, arguments (one a line, blanks dropped) and secrets (values in password fields); after it's added the window forgets the values; a refused add says why and keeps the form
+- **TP-MCP-64** A server that didn't start says why and can be approved again or removed
+- **TP-MCP-65** A list that can't be used says why, per agent, and offers no add form
 - **TP-MAN-01** Unknown keys rejected
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)

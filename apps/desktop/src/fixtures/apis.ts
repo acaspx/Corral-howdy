@@ -18,6 +18,7 @@ import type {
 } from "../bindings";
 import type { ChatGptApi, ChatGptStatus } from "../chatgptApi";
 import type { ClaudeCodeApi, ClaudeCodeStatus } from "../claudeCodeApi";
+import type { McpAgentView, McpApi, McpServerView } from "../mcpServersApi";
 import type { CorralSettingsApi } from "../corralSettingsApi";
 import type { KeyApi } from "../keys";
 import type { PolicyApi } from "../policyApi";
@@ -413,6 +414,64 @@ export function claudeCodeApi(
     add: async (program) =>
       claudeCodeAdded({ added: { program, sha256: claudeCodeAdded().added?.sha256 ?? "" } }),
     remove: async () => claudeCodeStatus({ found: status.found }),
+    ...over,
+  };
+}
+
+// ---- MCP servers ----------------------------------------------------------------------------
+
+/** Grok's notes server, running, one tool allowed and one at the default. */
+export function mcpServer(over: Partial<McpServerView> = {}): McpServerView {
+  return {
+    name: "notes",
+    program: "/usr/local/bin/notes-mcp",
+    args: ["--stdio"],
+    secrets: ["NOTES_TOKEN"],
+    trusted: false,
+    running: true,
+    problem: null,
+    tools: [
+      {
+        id: "notes/search",
+        name: "search",
+        description: "Search your notes by words in their title or text.",
+        readOnlyHint: true,
+        own: "allow",
+        rule: "allow",
+        default: "ask",
+      },
+      {
+        id: "notes/create_note",
+        name: "create_note",
+        description: "Create a note with a title and text.",
+        readOnlyHint: null,
+        own: null,
+        rule: "ask",
+        default: "ask",
+      },
+    ],
+    ...over,
+  };
+}
+
+/** Grok with `servers`, Claude and GPT with none. */
+export function mcpViews(servers: McpServerView[] = [mcpServer()], problem: string | null = null): McpAgentView[] {
+  return [
+    { agent: "grok", agentName: "Grok", servers, problem },
+    { agent: "claude", agentName: "Claude", servers: [], problem: null },
+    { agent: "gpt", agentName: "GPT", servers: [], problem: null },
+  ];
+}
+
+/** The MCP commands over `views`; every change answers with them as they are. */
+export function mcpApi(views: McpAgentView[] = mcpViews(), over: Partial<McpApi> = {}): McpApi {
+  return {
+    list: async () => views,
+    add: async () => views,
+    remove: async () => views,
+    approve: async () => views,
+    setRule: async () => views,
+    setTrusted: async () => views,
     ...over,
   };
 }

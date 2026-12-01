@@ -6,6 +6,9 @@ import {
   claudeCodeApi,
   corralApi,
   keyApi,
+  mcpApi,
+  mcpServer,
+  mcpViews,
   planApi,
   planSignedIn,
   policyApi,
@@ -35,6 +38,7 @@ export const MainWindow: Story = {
     agentApi: agentApi(),
     planApi: planApi(planSignedIn),
     claudeCodeApi: claudeCodeApi(claudeCodeAdded()),
+    mcpApi: mcpApi(mcpViews([mcpServer()])),
   },
 };
 
@@ -49,6 +53,7 @@ export const FreshInstall: Story = {
     agentApi: agentApi(),
     planApi: planApi(),
     claudeCodeApi: claudeCodeApi(),
+    mcpApi: mcpApi(mcpViews([])),
   },
 };
 
