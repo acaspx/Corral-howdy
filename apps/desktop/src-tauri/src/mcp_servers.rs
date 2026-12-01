@@ -19,8 +19,9 @@ use corral_core::ids::AgentId;
 use corral_policy::{Policy, Profile};
 use corral_secrets::{McpSecrets, MemoryMcpSecrets, Provider, Secret};
 use corral_tools::ToolGateway;
+use corral_tools::mcp::oauth::{self, Fetch, SignIn};
 use corral_tools::mcp::{
-    Hub, McpList, RemoteConfig, ServerConfig, ServerStatus, list_from_toml, list_to_toml,
+    Hub, McpList, RemoteConfig, ServerConfig, ServerStatus, SignIns, list_from_toml, list_to_toml,
     sha256_file,
 };
 use serde::{Deserialize, Serialize};
@@ -226,6 +227,7 @@ impl McpServers {
             name: form.name,
             url: form.url,
             token: token.as_ref().map(|(item, _)| item.clone()),
+            sign_in: None,
         });
         // The list as it will be read back: every check, before anything is kept.
         let text = checked_text(&list)?;
@@ -251,12 +253,91 @@ impl McpServers {
             if let Some(at) = list.servers.iter().position(|server| server.name == name) {
                 list.servers.remove(at).secrets.into_values().collect()
             } else if let Some(at) = list.remotes.iter().position(|remote| remote.name == name) {
-                list.remotes.remove(at).token.into_iter().collect()
+                let removed = list.remotes.remove(at);
+                removed.token.into_iter().chain(removed.sign_in).collect()
             } else {
                 return Err(format!("There's no server called {name:?}."));
             };
         self.save(agent, &checked_text(&list)?)?;
         self.forget(secrets.iter().map(String::as_str));
+        self.start(agent, cwd).await;
+        Ok(())
+    }
+
+    /// Signs in to `agent`'s remote server `name` (ADR-019; TP-MCP-59): the whole OAuth
+    /// sign-in through `fetch`, the browser opened with `open`, waiting at most `timeout`. The
+    /// sign-in is kept in its own Keychain item, `<agent>.<name>.oauth`, the list names it, and
+    /// the servers restart in `cwd`. Only the user starts it. One that fails changes nothing.
+    pub async fn sign_in(
+        &self,
+        agent: &AgentId,
+        cwd: &Path,
+        name: &str,
+        fetch: &dyn Fetch,
+        open: &(dyn Fn(&str) -> Result<(), String> + Send + Sync),
+        timeout: std::time::Duration,
+    ) -> Result<(), String> {
+        let url = self.remote_to_sign_in(agent, name)?;
+        // The browser can take minutes: the list isn't held while it does.
+        let signed = oauth::sign_in(fetch, &url, open, timeout)
+            .await
+            .map_err(|e| sentence(&e.to_string()))?;
+        let _one = self.editing.lock().await;
+        let mut list = self.load_list(agent)?;
+        let Some(remote) = list
+            .remotes
+            .iter_mut()
+            .find(|remote| remote.name == name && remote.url == url && remote.token.is_none())
+        else {
+            return Err(format!(
+                "{name} changed while you were signing in. Try again."
+            ));
+        };
+        let item = format!("{agent}.{name}.oauth");
+        remote.sign_in = Some(item.clone());
+        let text = checked_text(&list)?;
+        KeychainSignIns::new(Arc::clone(&self.secrets))
+            .set(&item, &signed)
+            .map_err(|e| format!("Couldn't keep the sign-in in the Keychain: {e}"))?;
+        if let Err(why) = self.save(agent, &text) {
+            self.forget(std::iter::once(item.as_str()));
+            return Err(why);
+        }
+        self.start(agent, cwd).await;
+        Ok(())
+    }
+
+    /// The address of `agent`'s remote server `name`, if it's one that can be signed in to.
+    fn remote_to_sign_in(&self, agent: &AgentId, name: &str) -> Result<String, String> {
+        let list = self.load_list(agent)?;
+        let remote = list
+            .remotes
+            .iter()
+            .find(|remote| remote.name == name)
+            .ok_or_else(|| format!("There's no remote server called {name:?}."))?;
+        if remote.token.is_some() {
+            return Err(format!(
+                "{name} uses a token, so there's nothing to sign in to. Remove it and add it again without one to sign in."
+            ));
+        }
+        Ok(remote.url.clone())
+    }
+
+    /// Signs out of `agent`'s remote server `name`: deletes its sign-in from the Keychain and
+    /// the list, and restarts the servers in `cwd`.
+    pub async fn sign_out(&self, agent: &AgentId, cwd: &Path, name: &str) -> Result<(), String> {
+        let _one = self.editing.lock().await;
+        let mut list = self.load_list(agent)?;
+        let remote = list
+            .remotes
+            .iter_mut()
+            .find(|remote| remote.name == name)
+            .ok_or_else(|| format!("There's no remote server called {name:?}."))?;
+        let Some(item) = remote.sign_in.take() else {
+            return Ok(());
+        };
+        self.save(agent, &checked_text(&list)?)?;
+        self.forget(std::iter::once(item.as_str()));
         self.start(agent, cwd).await;
         Ok(())
     }
@@ -327,6 +408,7 @@ impl McpServers {
                     problem: found.and_then(|s| s.problem.clone()),
                     tools: tool_views(found, policy),
                     has_token: remote.token.is_some(),
+                    signed_in: remote.sign_in.is_some(),
                     url: remote.url,
                     name: remote.name,
                 }
@@ -473,6 +555,8 @@ pub struct McpRemoteView {
     pub url: String,
     /// Whether it has a token in the Keychain. Never the token.
     pub has_token: bool,
+    /// Whether it's signed in (its sign-in is in the Keychain). Never a token.
+    pub signed_in: bool,
     /// Whether its output is trusted (it doesn't taint the run).
     pub trusted: bool,
     /// Whether it's connected.
@@ -530,6 +614,43 @@ pub struct McpServerForm {
     pub args: Vec<String>,
     /// Its secrets.
     pub secrets: Vec<McpSecretEntry>,
+}
+
+/// Sign-ins kept in the Keychain (ADR-019): each in its own MCP item, as base64url of its JSON,
+/// so it's one printable value like any token.
+pub struct KeychainSignIns(Arc<dyn McpSecrets>);
+
+impl KeychainSignIns {
+    /// Sign-ins in `secrets`.
+    pub fn new(secrets: Arc<dyn McpSecrets>) -> Self {
+        Self(secrets)
+    }
+}
+
+impl SignIns for KeychainSignIns {
+    fn get(&self, item: &str) -> Result<Option<SignIn>, String> {
+        use base64::Engine;
+        let Some(secret) = self.0.get_mcp(item).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        let json = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(secret.expose())
+            .map_err(|_| "the kept sign-in can't be read".to_owned())?;
+        let json =
+            String::from_utf8(json).map_err(|_| "the kept sign-in can't be read".to_owned())?;
+        SignIn::from_json(&json)
+            .map(Some)
+            .map_err(|e| e.to_string())
+    }
+
+    fn set(&self, item: &str, sign_in: &SignIn) -> Result<(), String> {
+        use base64::Engine;
+        let json = sign_in.to_json().map_err(|e| e.to_string())?;
+        let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json);
+        let secret =
+            Secret::token(encoded).map_err(|e| format!("the sign-in can't be kept: {e}"))?;
+        self.0.set_mcp(item, &secret).map_err(|e| e.to_string())
+    }
 }
 
 /// A remote server to add.
@@ -627,6 +748,38 @@ pub async fn add_mcp_remote(
     let card = card(&app, &agent)?;
     let cwd = folder(&app, &card)?;
     servers(&app).add_remote(&card.id, &cwd, remote).await?;
+    Ok(views(&app))
+}
+
+/// Signs in to an agent's remote server in the browser (ADR-019). Waits for the user to finish,
+/// at most five minutes.
+#[tauri::command]
+pub async fn sign_in_mcp_remote(
+    app: AppHandle,
+    agent: String,
+    name: String,
+) -> Result<Vec<McpAgentView>, String> {
+    let card = card(&app, &agent)?;
+    let cwd = folder(&app, &card)?;
+    let fetch =
+        corral_tools::mcp::ReqwestHttp::new().map_err(|e| format!("No HTTPS client: {e}"))?;
+    let open = |url: &str| crate::chatgpt_signin::open_url(url);
+    servers(&app)
+        .sign_in(&card.id, &cwd, &name, &fetch, &open, oauth::SIGN_IN_TIMEOUT)
+        .await?;
+    Ok(views(&app))
+}
+
+/// Signs out of an agent's remote server: deletes its sign-in.
+#[tauri::command]
+pub async fn sign_out_mcp_remote(
+    app: AppHandle,
+    agent: String,
+    name: String,
+) -> Result<Vec<McpAgentView>, String> {
+    let card = card(&app, &agent)?;
+    let cwd = folder(&app, &card)?;
+    servers(&app).sign_out(&card.id, &cwd, &name).await?;
     Ok(views(&app))
 }
 

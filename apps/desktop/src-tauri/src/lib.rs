@@ -135,7 +135,18 @@ fn mcp_servers(data: &std::path::Path) -> mcp_servers::McpServers {
             Ok(None) => Err(format!("there's no Keychain item for {item}")),
             Err(e) => Err(e.to_string()),
         });
-    let connector = corral_tools::mcp::ProcessConnector::new(lookup, std::env::vars().collect());
+    let mut connector =
+        corral_tools::mcp::ProcessConnector::new(lookup, std::env::vars().collect());
+    // Signed-in remote servers' tokens are read from, and refreshed into, the Keychain.
+    match corral_tools::mcp::ReqwestHttp::new() {
+        Ok(fetch) => {
+            connector = connector.with_oauth(
+                Arc::new(mcp_servers::KeychainSignIns::new(Arc::clone(&secrets))),
+                Arc::new(fetch),
+            );
+        }
+        Err(e) => eprintln!("corral: no HTTPS client, so signed-in MCP servers won't connect: {e}"),
+    }
     mcp_servers::McpServers::new(
         corral_tools::mcp::Hub::new(Arc::new(connector)),
         data.join("mcp-servers"),
@@ -192,6 +203,8 @@ pub fn run() {
             mcp_servers::mcp_servers,
             mcp_servers::add_mcp_server,
             mcp_servers::add_mcp_remote,
+            mcp_servers::sign_in_mcp_remote,
+            mcp_servers::sign_out_mcp_remote,
             mcp_servers::remove_mcp_server,
             mcp_servers::approve_mcp_server,
             mcp_servers::set_mcp_tool_rule,

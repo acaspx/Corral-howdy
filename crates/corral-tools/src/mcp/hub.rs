@@ -6,10 +6,11 @@
 //! program run only while its SHA-256 matches.
 
 use super::http::{Http, ReqwestHttp};
+use super::oauth::{self, Fetch, SignIn};
 use super::rpc::one_line;
 use super::{
-    McpClient, McpCommand, McpList, McpProcess, McpTool, RemoteConfig, ServerConfig, ToolList,
-    offer,
+    McpClient, McpCommand, McpError, McpList, McpProcess, McpTool, RemoteConfig, ServerConfig,
+    ToolList, offer,
 };
 use crate::{BoxFuture, ToolGateway};
 use corral_core::ids::AgentId;
@@ -297,6 +298,15 @@ fn said_problems(problems: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
+/// Where OAuth sign-ins are kept (the Keychain in the app): each in its own item, as the
+/// agent's list names it (ADR-019).
+pub trait SignIns: Send + Sync {
+    /// The sign-in in `item`, if there is one.
+    fn get(&self, item: &str) -> Result<Option<SignIn>, String>;
+    /// Keeps `sign_in` in `item`, replacing what was there.
+    fn set(&self, item: &str, sign_in: &SignIn) -> Result<(), String>;
+}
+
 /// Starts servers as child processes ([`McpProcess`]) with `parent`'s environment scrubbed and
 /// their secrets read through `lookup` at launch.
 pub struct ProcessConnector {
@@ -304,6 +314,8 @@ pub struct ProcessConnector {
     parent: Vec<(String, String)>,
     /// How remote servers are reached: HTTPS unless a test gives another.
     http: Option<Arc<dyn Http>>,
+    /// Where sign-ins are kept and how their tokens are refreshed.
+    oauth: Option<(Arc<dyn SignIns>, Arc<dyn Fetch>)>,
 }
 
 impl ProcessConnector {
@@ -314,6 +326,16 @@ impl ProcessConnector {
             lookup,
             parent,
             http: None,
+            oauth: None,
+        }
+    }
+
+    /// The same, connecting signed-in remote servers with the sign-ins in `sign_ins` and
+    /// refreshing their tokens through `fetch` (TP-MCP-95..97).
+    pub fn with_oauth(self, sign_ins: Arc<dyn SignIns>, fetch: Arc<dyn Fetch>) -> Self {
+        Self {
+            oauth: Some((sign_ins, fetch)),
+            ..self
         }
     }
 
@@ -395,18 +417,105 @@ impl Connector for ProcessConnector {
                 .map(|http| Arc::new(http) as Arc<dyn Http>)
                 .map_err(|e| format!("no HTTPS client: {e}")),
         };
+        let oauth = match (&remote.sign_in, &self.oauth) {
+            (None, _) => None,
+            (Some(item), Some((sign_ins, fetch))) => {
+                Some((item.clone(), Arc::clone(sign_ins), Arc::clone(fetch)))
+            }
+            (Some(_), None) => {
+                let why = format!(
+                    "{} is signed in, and this connector can't use a sign-in",
+                    remote.name
+                );
+                return Box::pin(async move { Err(why) });
+            }
+        };
         let (name, url) = (remote.name.clone(), remote.url.clone());
         Box::pin(async move {
             let http = http?;
-            let (client, _) = McpClient::connect_http(&name, http, &url, token)
-                .await
-                .map_err(|e| e.to_string())?;
-            let tools = client.tools().await.map_err(|e| e.to_string())?;
-            Ok(Connected {
-                client: Arc::new(client),
-                tools,
-                process: None,
-            })
+            let Some((item, sign_ins, fetch)) = oauth else {
+                let has_token = token.is_some();
+                return match connect_remote(&name, http, &url, token).await {
+                    Ok(connected) => Ok(connected),
+                    Err(McpError::Unauthorized(_)) if !has_token => Err(format!(
+                        "{name} needs a sign-in. Sign in from its settings."
+                    )),
+                    Err(e) => Err(e.to_string()),
+                };
+            };
+            let mut signed = sign_ins
+                .get(&item)
+                .map_err(|e| format!("its sign-in couldn't be read from the Keychain: {e}"))?
+                .ok_or_else(|| format!("Sign in to {name} from its settings."))?;
+            let mut refreshed = false;
+            if signed.expired(now()) {
+                signed = renew(&name, &item, &signed, sign_ins.as_ref(), fetch.as_ref()).await?;
+                refreshed = true;
+            }
+            let token = Some(signed.access_token().to_owned());
+            match connect_remote(&name, Arc::clone(&http), &url, token).await {
+                Ok(connected) => Ok(connected),
+                Err(McpError::Unauthorized(_)) if !refreshed => {
+                    // The server may have revoked the access token early: one refresh, one retry.
+                    let signed =
+                        renew(&name, &item, &signed, sign_ins.as_ref(), fetch.as_ref()).await?;
+                    let token = Some(signed.access_token().to_owned());
+                    connect_remote(&name, http, &url, token)
+                        .await
+                        .map_err(|e| refused(&name, e))
+                }
+                Err(e) => Err(refused(&name, e)),
+            }
         })
     }
+}
+
+/// Connects to a remote server and lists its tools.
+async fn connect_remote(
+    name: &str,
+    http: Arc<dyn Http>,
+    url: &str,
+    token: Option<String>,
+) -> Result<Connected, McpError> {
+    let (client, _) = McpClient::connect_http(name, http, url, token).await?;
+    let tools = client.tools().await?;
+    Ok(Connected {
+        client: Arc::new(client),
+        tools,
+        process: None,
+    })
+}
+
+/// New tokens for `signed`, kept in `item`; or why the user signs in again.
+async fn renew(
+    name: &str,
+    item: &str,
+    signed: &SignIn,
+    sign_ins: &dyn SignIns,
+    fetch: &dyn Fetch,
+) -> Result<SignIn, String> {
+    let renewed = oauth::refresh(fetch, signed, now()).await.map_err(|e| {
+        format!("{name}'s sign-in has ended ({e}). Sign in again from its settings.")
+    })?;
+    sign_ins
+        .set(item, &renewed)
+        .map_err(|e| format!("{name}'s new sign-in couldn't be kept in the Keychain: {e}"))?;
+    Ok(renewed)
+}
+
+/// Why a signed-in server didn't connect: a refusal means signing in again.
+fn refused(name: &str, e: McpError) -> String {
+    if let McpError::Unauthorized(_) = e {
+        format!("{name} refused its sign-in. Sign in again from its settings.")
+    } else {
+        e.to_string()
+    }
+}
+
+/// Seconds since 1970; 0 if this Mac's clock is before then, so tokens count as fresh and a
+/// refusal still refreshes them.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }

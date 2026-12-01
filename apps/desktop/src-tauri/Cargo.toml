@@ -25,6 +25,8 @@ tauri-build = { version = "2", features = [] }
 swift-rs = { version = "1.0.7", features = ["build"], optional = true }
 
 [dependencies]
+# An MCP server's OAuth sign-in is kept in the Keychain as base64url JSON (ADR-019).
+base64 = "0.23"
 tauri = { version = "2", features = ["tray-icon"] }
 # `ts`: the trace viewer's types for the main window (TP-IPC-06).
 corral-core = { path = "../../../crates/corral-core", features = ["ts"] }
@@ -61,6 +63,8 @@ todo = "warn"
 
 [dev-dependencies]
 serde_json = { workspace = true }
+# The MCP sign-in tests read the authorization URL Corral opens (TP-MCP-59).
+url = "2"
 # Async tests for the key check (tests/connect.rs), and the stories' runs on a paused clock
 # (tests/story_fixtures.rs).
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time", "test-util", "net", "io-util"] }
