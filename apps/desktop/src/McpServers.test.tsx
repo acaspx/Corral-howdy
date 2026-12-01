@@ -50,6 +50,7 @@ function fakeApi(views: McpAgentView[] = [grok(), claude()], over: Partial<McpAp
   return {
     list: vi.fn(async () => views),
     add: vi.fn(async () => views),
+    addRemote: vi.fn(async () => views),
     remove: vi.fn(async () => views),
     approve: vi.fn(async () => views),
     setRule: vi.fn(async () => views),

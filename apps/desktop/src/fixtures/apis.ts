@@ -18,7 +18,7 @@ import type {
 } from "../bindings";
 import type { ChatGptApi, ChatGptStatus } from "../chatgptApi";
 import type { ClaudeCodeApi, ClaudeCodeStatus } from "../claudeCodeApi";
-import type { McpAgentView, McpApi, McpServerView } from "../mcpServersApi";
+import type { McpAgentView, McpApi, McpRemoteView, McpServerView } from "../mcpServersApi";
 import type { CorralSettingsApi } from "../corralSettingsApi";
 import type { KeyApi } from "../keys";
 import type { PolicyApi } from "../policyApi";
@@ -454,10 +454,38 @@ export function mcpServer(over: Partial<McpServerView> = {}): McpServerView {
   };
 }
 
-/** Grok with `servers`, Claude and GPT with none. */
-export function mcpViews(servers: McpServerView[] = [mcpServer()], problem: string | null = null): McpAgentView[] {
+/** A remote server, connected, with a token in the Keychain and one tool. */
+export function mcpRemote(over: Partial<McpRemoteView> = {}): McpRemoteView {
+  return {
+    name: "docs",
+    url: "https://mcp.example.com/mcp",
+    hasToken: true,
+    trusted: false,
+    running: true,
+    problem: null,
+    tools: [
+      {
+        id: "docs/lookup",
+        name: "lookup",
+        description: "Look up a page in the team's docs.",
+        readOnlyHint: true,
+        own: null,
+        rule: "ask",
+        default: "ask",
+      },
+    ],
+    ...over,
+  };
+}
+
+/** Grok with `servers` and `remotes`, Claude and GPT with none. */
+export function mcpViews(
+  servers: McpServerView[] = [mcpServer()],
+  problem: string | null = null,
+  remotes: McpRemoteView[] = [],
+): McpAgentView[] {
   return [
-    { agent: "grok", agentName: "Grok", servers, remotes: [], problem },
+    { agent: "grok", agentName: "Grok", servers, remotes, problem },
     { agent: "claude", agentName: "Claude", servers: [], remotes: [], problem: null },
     { agent: "gpt", agentName: "GPT", servers: [], remotes: [], problem: null },
   ];
@@ -468,6 +496,7 @@ export function mcpApi(views: McpAgentView[] = mcpViews(), over: Partial<McpApi>
   return {
     list: async () => views,
     add: async () => views,
+    addRemote: async () => views,
     remove: async () => views,
     approve: async () => views,
     setRule: async () => views,

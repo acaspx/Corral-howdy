@@ -5,6 +5,7 @@ import { Card, CardContent, CardFooter } from "@/components/glaze/ui/card";
 import { DataList, DataListItem, DataListLabel, DataListValue } from "@/components/glaze/ui/data-list";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/glaze/ui/field";
 import { Input } from "@/components/glaze/ui/input";
+import { SegmentedControl, SegmentedControlItem } from "@/components/glaze/ui/segmented-control";
 import { NativeSelect } from "@/components/glaze/ui/select";
 import { Status } from "@/components/glaze/ui/status";
 import { Switch } from "@/components/glaze/ui/switch";
@@ -24,6 +25,7 @@ import {
   mcpApi,
   type McpAgentView,
   type McpApi,
+  type McpRemoteView,
   type McpServerView,
   type McpToolView,
   type RuleChoice,
@@ -39,20 +41,30 @@ interface SecretRow {
   value: string;
 }
 
+/** Where a server being added runs: a program on this Mac, or an address. */
+type Kind = "local" | "remote";
+
 interface Draft {
+  kind: Kind;
   name: string;
   program: string;
   args: string;
   secrets: SecretRow[];
+  url: string;
+  token: string;
 }
 
-const EMPTY: Draft = { name: "", program: "", args: "", secrets: [] };
+const EMPTY: Draft = { kind: "local", name: "", program: "", args: "", secrets: [], url: "", token: "" };
+
+const isKind = (value: string): value is Kind => value === "local" || value === "remote";
 
 /**
- * The MCP server settings (M5 item 6, TP-MCP-60..65): for each agent, its MCP servers (running
- * or why not, the program, the secrets by name), each server's tools with their rules, whether
- * its output is trusted, and a form to add one. The core starts and checks the servers, keeps
- * the secrets in the Keychain and decides every call; this only shows them and sends changes.
+ * The MCP server settings (M5 item 6, TP-MCP-60..69): for each agent, its MCP servers on this
+ * Mac (running or why not, the program, the secrets by name) and remote ones (connected or why
+ * not, the address, whether it has a token), each server's tools with their rules, whether its
+ * output is trusted, and a form to add either kind. The core starts and checks the servers,
+ * keeps secrets and tokens in the Keychain and decides every call; this only shows them and
+ * sends changes, and never shows a secret or a token.
  */
 export function McpServers({ api = mcpApi }: { api?: McpApi }) {
   const [views, setViews] = useState<McpAgentView[] | null>(null);
@@ -97,19 +109,28 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
 
   async function add(current: McpAgentView) {
     const added = await change(() =>
-      api.add(current.agent, {
-        name: draft.name.trim(),
-        program: draft.program.trim(),
-        args: draft.args
-          .split("\n")
-          .map((arg) => arg.trim())
-          .filter((arg) => arg.length > 0),
-        secrets: draft.secrets.map((s) => ({ var: s.var.trim(), value: s.value })),
-      }),
+      draft.kind === "remote"
+        ? api.addRemote(current.agent, {
+            name: draft.name.trim(),
+            url: draft.url.trim(),
+            token: draft.token.trim() === "" ? null : draft.token,
+          })
+        : api.add(current.agent, {
+            name: draft.name.trim(),
+            program: draft.program.trim(),
+            args: draft.args
+              .split("\n")
+              .map((arg) => arg.trim())
+              .filter((arg) => arg.length > 0),
+            secrets: draft.secrets.map((s) => ({ var: s.var.trim(), value: s.value })),
+          }),
     );
-    // The secrets are in the Keychain now; the window keeps none of them.
-    if (added) setDraft(EMPTY);
+    // The secrets and the token are in the Keychain now; the window keeps none of them.
+    if (added) setDraft({ ...EMPTY, kind: draft.kind });
   }
+
+  const ready =
+    draft.name.trim() !== "" && (draft.kind === "remote" ? draft.url.trim() !== "" : draft.program.trim() !== "");
 
   function pick(next: string) {
     setAgent(next);
@@ -134,8 +155,9 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
           MCP servers
         </h2>
         <p className="type-body-sm text-text-2">
-          Tools from MCP servers on your Mac. Each call asks for your approval until you set that
-          tool's rule, and what a server sends back counts as untrusted unless you trust it.
+          Tools from MCP servers on your Mac or at an address. Each call asks for your approval until
+          you set that tool's rule, and what a server sends back counts as untrusted unless you trust
+          it.
         </p>
       </div>
       {views && view && (
@@ -150,7 +172,7 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
               ))}
             </NativeSelect>
           </Field>
-          {view.servers.length === 0 && !view.problem && (
+          {view.servers.length === 0 && view.remotes.length === 0 && !view.problem && (
             <p className="type-body-sm text-text-2">{view.agentName} has no MCP servers yet.</p>
           )}
           {view.servers.map((server) => (
@@ -164,6 +186,16 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
               onRemove={() => void change(() => api.remove(view.agent, server.name))}
             />
           ))}
+          {view.remotes.map((remote) => (
+            <Remote
+              key={remote.name}
+              remote={remote}
+              busy={busy}
+              onRule={(tool, rule) => void change(() => api.setRule(view.agent, tool.id, rule))}
+              onTrust={(trusted) => void change(() => api.setTrusted(view.agent, remote.name, trusted))}
+              onRemove={() => void change(() => api.remove(view.agent, remote.name))}
+            />
+          ))}
           {!view.problem && (
             <form
               onSubmit={(e) => {
@@ -174,6 +206,16 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
               <Card>
                 <CardContent>
                   <p className="type-label">Add a server to {view.agentName}</p>
+                  <SegmentedControl
+                    size="sm"
+                    aria-label="Where it runs"
+                    value={draft.kind}
+                    disabled={busy}
+                    onValueChange={(kind) => isKind(kind) && setDraft((d) => ({ ...d, kind }))}
+                  >
+                    <SegmentedControlItem value="local">On this Mac</SegmentedControlItem>
+                    <SegmentedControlItem value="remote">Remote</SegmentedControlItem>
+                  </SegmentedControl>
                   <Field>
                     <FieldLabel>Name</FieldLabel>
                     <Input
@@ -185,74 +227,107 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
                     />
                     <FieldDescription>Lowercase letters, digits, - and _. Its tools are named after it.</FieldDescription>
                   </Field>
-                  <Field>
-                    <FieldLabel>Program</FieldLabel>
-                    <Input
-                      mono
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="/usr/local/bin/notes-mcp"
-                      value={draft.program}
-                      disabled={busy}
-                      onValueChange={(program) => setDraft((d) => ({ ...d, program }))}
-                    />
-                    <FieldDescription>
-                      Its full path. Adding it approves this program: if it changes, it won't run until
-                      you approve it again.
-                    </FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>Arguments, one a line</FieldLabel>
-                    <Textarea
-                      rows={2}
-                      value={draft.args}
-                      disabled={busy}
-                      onChange={(e) => setDraft((d) => ({ ...d, args: e.target.value }))}
-                    />
-                  </Field>
-                  {draft.secrets.map((secret) => (
-                    <div key={secret.key} role="group" aria-label="Secret" className="flex flex-wrap gap-3">
-                      <Field className="min-w-0 flex-1 basis-40">
-                        <FieldLabel>Variable</FieldLabel>
+                  {draft.kind === "remote" ? (
+                    <>
+                      <Field>
+                        <FieldLabel>Address</FieldLabel>
                         <Input
                           mono
+                          type="url"
                           autoComplete="off"
                           spellCheck={false}
-                          placeholder="NOTES_TOKEN"
-                          value={secret.var}
+                          placeholder="https://mcp.example.com/mcp"
+                          value={draft.url}
                           disabled={busy}
-                          onValueChange={(v) => editSecret(secret.key, { var: v })}
+                          onValueChange={(url) => setDraft((d) => ({ ...d, url }))}
                         />
+                        <FieldDescription>
+                          HTTPS, or http://localhost for a server on this Mac.
+                        </FieldDescription>
                       </Field>
-                      <Field className="min-w-0 flex-1 basis-40">
-                        <FieldLabel>Value</FieldLabel>
+                      <Field>
+                        <FieldLabel>Token, if it needs one</FieldLabel>
                         <Input
                           type="password"
                           autoComplete="off"
                           spellCheck={false}
-                          value={secret.value}
+                          value={draft.token}
                           disabled={busy}
-                          onValueChange={(value) => editSecret(secret.key, { value })}
+                          onValueChange={(token) => setDraft((d) => ({ ...d, token }))}
+                        />
+                        <FieldDescription>
+                          It goes to the Keychain and is sent only to this address.
+                        </FieldDescription>
+                      </Field>
+                    </>
+                  ) : (
+                    <>
+                      <Field>
+                        <FieldLabel>Program</FieldLabel>
+                        <Input
+                          mono
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="/usr/local/bin/notes-mcp"
+                          value={draft.program}
+                          disabled={busy}
+                          onValueChange={(program) => setDraft((d) => ({ ...d, program }))}
+                        />
+                        <FieldDescription>
+                          Its full path. Adding it approves this program: if it changes, it won't run
+                          until you approve it again.
+                        </FieldDescription>
+                      </Field>
+                      <Field>
+                        <FieldLabel>Arguments, one a line</FieldLabel>
+                        <Textarea
+                          rows={2}
+                          value={draft.args}
+                          disabled={busy}
+                          onChange={(e) => setDraft((d) => ({ ...d, args: e.target.value }))}
                         />
                       </Field>
-                    </div>
-                  ))}
-                  <p className="type-caption text-text-2">
-                    Each secret goes to the Keychain and reaches only this server, in the variable you
-                    name.
-                  </p>
+                      {draft.secrets.map((secret) => (
+                        <div key={secret.key} role="group" aria-label="Secret" className="flex flex-wrap gap-3">
+                          <Field className="min-w-0 flex-1 basis-40">
+                            <FieldLabel>Variable</FieldLabel>
+                            <Input
+                              mono
+                              autoComplete="off"
+                              spellCheck={false}
+                              placeholder="NOTES_TOKEN"
+                              value={secret.var}
+                              disabled={busy}
+                              onValueChange={(v) => editSecret(secret.key, { var: v })}
+                            />
+                          </Field>
+                          <Field className="min-w-0 flex-1 basis-40">
+                            <FieldLabel>Value</FieldLabel>
+                            <Input
+                              type="password"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={secret.value}
+                              disabled={busy}
+                              onValueChange={(value) => editSecret(secret.key, { value })}
+                            />
+                          </Field>
+                        </div>
+                      ))}
+                      <p className="type-caption text-text-2">
+                        Each secret goes to the Keychain and reaches only this server, in the variable
+                        you name.
+                      </p>
+                    </>
+                  )}
                 </CardContent>
                 <CardFooter>
-                  <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={addSecretRow}>
-                    Add a secret
-                  </Button>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    pending={busy}
-                    pendingLabel="Adding"
-                    disabled={draft.name.trim() === "" || draft.program.trim() === ""}
-                  >
+                  {draft.kind === "local" && (
+                    <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={addSecretRow}>
+                      Add a secret
+                    </Button>
+                  )}
+                  <Button type="submit" size="sm" pending={busy} pendingLabel="Adding" disabled={!ready}>
                     Add server
                   </Button>
                 </CardFooter>
@@ -326,62 +401,9 @@ function Server({
               <DataListValue mono>{server.secrets.length > 0 ? server.secrets.join(", ") : "None"}</DataListValue>
             </DataListItem>
           </DataList>
-          <Field orientation="horizontal">
-            <Switch checked={server.trusted} disabled={busy} onCheckedChange={(on) => onTrust(on)} />
-            <FieldContent>
-              <FieldLabel>Trust {server.name}'s output</FieldLabel>
-              <FieldDescription>
-                Untrusted output makes the agent ask again before anything that can send data out.
-                Trust only a server you control.
-              </FieldDescription>
-            </FieldContent>
-          </Field>
+          <Trust name={server.name} trusted={server.trusted} busy={busy} onTrust={onTrust} />
         </CardContent>
-        {server.tools.length > 0 && (
-          <CardContent flush>
-            <Table frame="none" aria-label={`${server.name}'s tools`}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Tool</TableHead>
-                  <TableHead>Rule</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {server.tools.map((tool) => (
-                  <TableRow key={tool.id}>
-                    <th scope="row" className={cn(cellClassName, "text-start whitespace-normal")}>
-                      <div className="type-label mono">{tool.name}</div>
-                      {tool.description && <div className="type-caption text-text-2">{tool.description}</div>}
-                      {tool.readOnlyHint && (
-                        <div className="type-caption text-text-2">
-                          The server says it only reads. That's a hint, not a rule.
-                        </div>
-                      )}
-                    </th>
-                    <TableCell>
-                      <NativeSelect
-                        size="sm"
-                        aria-label={tool.name}
-                        value={tool.own ?? "default"}
-                        disabled={busy}
-                        onChange={(e) =>
-                          onRule(tool, e.target.value === "default" ? null : (e.target.value as RuleChoice))
-                        }
-                      >
-                        <option value="default">Default ({WORDS[tool.default]})</option>
-                        {MOST_FIRST.map((r) => (
-                          <option key={r} value={r}>
-                            {WORDS[r]}
-                          </option>
-                        ))}
-                      </NativeSelect>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        )}
+        <Tools name={server.name} tools={server.tools} busy={busy} onRule={onRule} />
         <CardFooter>
           {server.problem && (
             <Button variant="secondary" size="sm" disabled={busy} onClick={onApprove}>
@@ -394,5 +416,150 @@ function Server({
         </CardFooter>
       </Card>
     </div>
+  );
+}
+
+/** One remote server: its state, address and whether it has a token, trust, and its tools' rules. */
+function Remote({
+  remote,
+  busy,
+  onRule,
+  onTrust,
+  onRemove,
+}: {
+  remote: McpRemoteView;
+  busy: boolean;
+  onRule: (tool: McpToolView, rule: RuleChoice | null) => void;
+  onTrust: (trusted: boolean) => void;
+  onRemove: () => void;
+}) {
+  const nameId = useId();
+  return (
+    <div role="group" aria-labelledby={nameId}>
+      <Card>
+        <CardContent>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p id={nameId} className="type-label mono">
+              {remote.name}
+            </p>
+            {remote.running ? (
+              <Status status="ok" size="sm">
+                Connected
+              </Status>
+            ) : remote.problem ? (
+              <Status status="fail" size="sm">
+                Not connected
+              </Status>
+            ) : (
+              <Status status="queued" size="sm">
+                Connecting
+              </Status>
+            )}
+          </div>
+          {remote.problem && <p className="type-body-sm text-fail-text">{remote.problem}</p>}
+          <DataList>
+            <DataListItem>
+              <DataListLabel>Address</DataListLabel>
+              <DataListValue mono>{remote.url}</DataListValue>
+            </DataListItem>
+            <DataListItem>
+              <DataListLabel>Token</DataListLabel>
+              <DataListValue>{remote.hasToken ? "In the Keychain" : "None"}</DataListValue>
+            </DataListItem>
+          </DataList>
+          <Trust name={remote.name} trusted={remote.trusted} busy={busy} onTrust={onTrust} />
+        </CardContent>
+        <Tools name={remote.name} tools={remote.tools} busy={busy} onRule={onRule} />
+        <CardFooter>
+          <Button variant="secondary" size="sm" disabled={busy} aria-label={`Remove ${remote.name}`} onClick={onRemove}>
+            Remove
+          </Button>
+        </CardFooter>
+      </Card>
+    </div>
+  );
+}
+
+/** Whether a server's output is trusted. */
+function Trust({
+  name,
+  trusted,
+  busy,
+  onTrust,
+}: {
+  name: string;
+  trusted: boolean;
+  busy: boolean;
+  onTrust: (trusted: boolean) => void;
+}) {
+  return (
+    <Field orientation="horizontal">
+      <Switch checked={trusted} disabled={busy} onCheckedChange={(on) => onTrust(on)} />
+      <FieldContent>
+        <FieldLabel>Trust {name}'s output</FieldLabel>
+        <FieldDescription>
+          Untrusted output makes the agent ask again before anything that can send data out. Trust
+          only a server you control.
+        </FieldDescription>
+      </FieldContent>
+    </Field>
+  );
+}
+
+/** A server's tools, each with its rule. Nothing while it has none. */
+function Tools({
+  name,
+  tools,
+  busy,
+  onRule,
+}: {
+  name: string;
+  tools: McpToolView[];
+  busy: boolean;
+  onRule: (tool: McpToolView, rule: RuleChoice | null) => void;
+}) {
+  if (tools.length === 0) return null;
+  return (
+    <CardContent flush>
+      <Table frame="none" aria-label={`${name}'s tools`}>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Tool</TableHead>
+            <TableHead>Rule</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {tools.map((tool) => (
+            <TableRow key={tool.id}>
+              <th scope="row" className={cn(cellClassName, "text-start whitespace-normal")}>
+                <div className="type-label mono">{tool.name}</div>
+                {tool.description && <div className="type-caption text-text-2">{tool.description}</div>}
+                {tool.readOnlyHint && (
+                  <div className="type-caption text-text-2">
+                    The server says it only reads. That's a hint, not a rule.
+                  </div>
+                )}
+              </th>
+              <TableCell>
+                <NativeSelect
+                  size="sm"
+                  aria-label={tool.name}
+                  value={tool.own ?? "default"}
+                  disabled={busy}
+                  onChange={(e) => onRule(tool, e.target.value === "default" ? null : (e.target.value as RuleChoice))}
+                >
+                  <option value="default">Default ({WORDS[tool.default]})</option>
+                  {MOST_FIRST.map((r) => (
+                    <option key={r} value={r}>
+                      {WORDS[r]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </CardContent>
   );
 }

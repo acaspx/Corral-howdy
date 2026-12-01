@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { McpServers } from "./McpServers";
-import { mcpApi, mcpServer, mcpViews, never } from "./fixtures/apis";
+import { mcpApi, mcpRemote, mcpServer, mcpViews, never } from "./fixtures/apis";
 
 const meta = {
   title: "Main window/MCP servers",
@@ -63,5 +63,35 @@ export const AddRefused: Story = {
     await userEvent.type(canvas.getByLabelText("Program"), "/usr/local/bin/notes-mcp");
     await userEvent.click(canvas.getByRole("button", { name: "Add server" }));
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Couldn't read");
+  },
+};
+
+/** A remote server beside the local one: connected, its token in the Keychain. */
+export const Remote: Story = { args: { api: mcpApi(mcpViews([mcpServer()], null, [mcpRemote()])) } };
+
+/** A remote server that refused the token: it says why, and can be removed. */
+export const RemoteRefusedToken: Story = {
+  args: {
+    api: mcpApi(
+      mcpViews([], null, [
+        mcpRemote({
+          running: false,
+          tools: [],
+          problem: "the MCP server refused the token Corral sent (HTTP 401)",
+        }),
+      ]),
+    ),
+  },
+};
+
+/** Adding a remote server: an address and, if it needs one, a token. */
+export const AddRemote: Story = {
+  args: { api: mcpApi(mcpViews([])) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("radio", { name: "Remote" }));
+    await userEvent.type(canvas.getByLabelText("Name"), "docs");
+    await userEvent.type(canvas.getByLabelText("Address"), "https://mcp.example.com/mcp");
+    await expect(canvas.getByRole("button", { name: "Add server" })).toBeEnabled();
   },
 };

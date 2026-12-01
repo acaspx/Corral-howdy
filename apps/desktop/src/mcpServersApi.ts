@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   McpAgentView,
+  McpRemoteForm,
+  McpRemoteView,
   McpSecretEntry,
   McpServerForm,
   McpServerView,
@@ -12,12 +14,23 @@ import type {
  * Each agent's MCP servers (M5 item 6). The core starts and checks the servers, keeps their
  * secrets in the Keychain and decides every call; the window only shows them and sends changes.
  */
-export type { McpAgentView, McpSecretEntry, McpServerForm, McpServerView, McpToolView, RuleChoice };
+export type {
+  McpAgentView,
+  McpRemoteForm,
+  McpRemoteView,
+  McpSecretEntry,
+  McpServerForm,
+  McpServerView,
+  McpToolView,
+  RuleChoice,
+};
 
 export interface McpApi {
   list(): Promise<McpAgentView[]>;
   /** Adds a server; its secrets go to the Keychain and are never sent back. */
   add(agent: string, server: McpServerForm): Promise<McpAgentView[]>;
+  /** Adds a remote server; its token goes to the Keychain and is never sent back. */
+  addRemote(agent: string, remote: McpRemoteForm): Promise<McpAgentView[]>;
   remove(agent: string, name: string): Promise<McpAgentView[]>;
   /** Approves a server's program as it is now. */
   approve(agent: string, name: string): Promise<McpAgentView[]>;
@@ -30,6 +43,7 @@ export interface McpApi {
 export const mcpApi: McpApi = {
   list: () => invoke<McpAgentView[]>("mcp_servers"),
   add: (agent, server) => invoke<McpAgentView[]>("add_mcp_server", { agent, server }),
+  addRemote: (agent, remote) => invoke<McpAgentView[]>("add_mcp_remote", { agent, remote }),
   remove: (agent, name) => invoke<McpAgentView[]>("remove_mcp_server", { agent, name }),
   approve: (agent, name) => invoke<McpAgentView[]>("approve_mcp_server", { agent, name }),
   setRule: (agent, tool, rule) => invoke<McpAgentView[]>("set_mcp_tool_rule", { agent, tool, rule }),
