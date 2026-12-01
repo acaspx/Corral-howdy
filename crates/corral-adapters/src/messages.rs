@@ -95,6 +95,9 @@ pub struct MessagesConfig {
     /// Offer Anthropic's web search to an agent with tools. Off by default; the agent loop turns
     /// it off unless the agent's policy allows `provider_tools`. Never sent without tools.
     pub web_search: bool,
+    /// A custom agent's persona, sent as the `system` prompt and counted in each estimate
+    /// (TP-CUS-02). None for the catalog's agents.
+    pub system: Option<String>,
 }
 
 impl MessagesConfig {
@@ -111,6 +114,7 @@ impl MessagesConfig {
             max_attempts: 3,
             idle_timeout: Duration::from_secs(300),
             web_search: false,
+            system: None,
         }
     }
 
@@ -122,19 +126,33 @@ impl MessagesConfig {
     /// The request body with the output limit the budget meter allowed: the prompt and nothing
     /// that could run anything (TP-SKEL-02).
     pub fn request_body_limited(&self, prompt: &str, max_tokens: u32) -> Value {
-        json!({
+        let mut body = json!({
             "model": self.model,
             "max_tokens": max_tokens,
             "stream": true,
             "messages": [{"role": "user", "content": prompt}],
-        })
+        });
+        self.with_system(&mut body);
+        body
+    }
+
+    /// Puts the persona in `body` as its `system` prompt, if there is one.
+    fn with_system(&self, body: &mut Value) {
+        if let Some(system) = &self.system {
+            body["system"] = Value::String(system.clone());
+        }
+    }
+
+    /// How many characters the persona adds to a request.
+    fn system_chars(&self) -> &str {
+        self.system.as_deref().unwrap_or_default()
     }
 
     /// The most this request could cost, for the budget meter.
     pub fn estimate(&self, prompt: &str) -> RequestEstimate {
         RequestEstimate {
             price: self.price,
-            input_tokens: input_token_bound(prompt),
+            input_tokens: input_token_bound(&format!("{}{prompt}", self.system_chars())),
             // No server tools are sent (TP-SKEL-02), so none can be billed.
             tool_fees_micro_usd: 0,
             max_output_tokens: self.max_output_tokens,
@@ -275,6 +293,7 @@ impl MessagesConfig {
             body["tools"] = Value::Array(all);
             body["tool_choice"] = json!({"type": "auto", "disable_parallel_tool_use": true});
         }
+        self.with_system(&mut body);
         body
     }
 
@@ -284,7 +303,8 @@ impl MessagesConfig {
         conversation: &MessagesConversation,
         tools: &[OfferedTool],
     ) -> RequestEstimate {
-        let input = json!({"messages": conversation.messages(), "tools": self.all_tools(tools)});
+        let input = json!({"system": self.system_chars(), "messages": conversation.messages(),
+            "tools": self.all_tools(tools)});
         let searches = if self.offers_search(tools) {
             u64::from(WEB_SEARCHES_PER_TURN)
         } else {
