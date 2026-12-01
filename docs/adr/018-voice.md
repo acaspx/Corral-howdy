@@ -27,6 +27,18 @@ tests matches or beats Whisper Small in English and runs much faster.
   (TP-POL-09, TP-VOICE-04, ADR-008, T5).
 - **No `corral-voice` crate.** The grammar is a core module; the engine lives in Swift.
 
+## Amendment 2026-11-30: `DictationTranscriber`, told what to expect
+The first voice eval on a real Mac failed: `SpeechTranscriber` scored 15.3% word error rate on
+the command phrase set, against a limit of 5%. 14 of its 20 errors were agent names ("Grok"
+heard as "grock", "Claude" as "claw", "clot" or "clog"). `SpeechTranscriber` can't be told what
+words to expect; `DictationTranscriber`, the other transcriber `SpeechAnalyzer` offers, can,
+through the analyzer's contextual strings (Apple's developer forums, threads 801877 and 811083).
+So push-to-talk uses `DictationTranscriber` with the `shortDictation` preset and gives it Corral's
+command words and the corral's agent names (`CorralSpeechVocabulary`, TP-VOICE-07), names from
+the roster cleaned and bounded like any text crossing into Swift. Everything else above stands:
+on-device, nothing shipped or downloaded by Corral, only text crosses, the core decides. The
+voice eval scores both transcribers so the choice stays measured.
+
 ## Consequences
 - Nothing to download or update for speech; the language a user can speak is the system's.
 - Speech recognition is Apple's: Corral can't tune the model, and only the command phrase set's
@@ -40,5 +52,7 @@ tests matches or beats Whisper Small in English and runs much faster.
 - **Cloud speech to text.** Audio would leave the Mac.
 
 ## Sources
+- Apple Developer Forums, "Improving Speech Analyzer Transcription for technical terms": https://developer.apple.com/forums/thread/801877
+- Apple Developer Forums, "SpeechAnalyzer > AnalysisContext lack of documentation": https://developer.apple.com/forums/thread/811083
 - MacRumors on MacStories' speed test (2025-06-18): https://macrumors.com/2025/06/18/apple-transcription-api-faster-than-whisper
 - Inscribe's benchmark against Whisper, as reported by Gigazine (2026-07-14): https://www.gigazine.net/gsc_news/en/20260714-apple-speech-analyzer-benchmark/

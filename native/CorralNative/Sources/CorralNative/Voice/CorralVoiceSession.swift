@@ -40,12 +40,23 @@ public final class CorralVoiceSession: ObservableObject {
     public var onFailure: (CorralSpeechError) -> Void = { _ in }
 
     private let engine: any CorralSpeechEngine
+    /// The words last given to the engine.
+    private var vocabulary: [String]?
     /// Bumped by each press and each cancel, so a late answer for an earlier one is dropped.
     private var turn = 0
     private var releasedWhileStarting = false
 
     public init(engine: any CorralSpeechEngine) {
         self.engine = engine
+    }
+
+    /// The corral's agents are `names`: the engine expects them, with the command words, from
+    /// the next press on (TP-VOICE-07). The same words again change nothing.
+    public func use(names: [String]) {
+        let words = CorralSpeechVocabulary.strings(names: names)
+        guard words != vocabulary else { return }
+        vocabulary = words
+        engine.use(vocabulary: words)
     }
 
     /// The mic button went down. Ignored unless idle, so the engine only ever runs once at a time.

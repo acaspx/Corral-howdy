@@ -13,6 +13,13 @@ public protocol CorralSpeechEngine: AnyObject {
     func finish() async throws -> String
     /// Stops capturing and drops what was heard. Capture has stopped when it returns.
     func cancel() async
+    /// The words to expect from the next start on (`CorralSpeechVocabulary`). An engine that
+    /// can't use them ignores them.
+    func use(vocabulary: [String])
+}
+
+extension CorralSpeechEngine {
+    public func use(vocabulary: [String]) {}
 }
 
 /// Why push-to-talk couldn't listen, in words the bar can show.
