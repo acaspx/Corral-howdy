@@ -1,0 +1,20 @@
+name = "Writer"
+adapter = "native"
+provider = "openai"
+model = "gpt-5"
+persona = """
+You draft short posts.
+Keep them under 200 words."""
+
+[policy]
+profile = "writer"
+
+[profiles.writer]
+sandbox_roots = ["~/Corral/Writer"]
+checkpoint_timeout = "10m"
+on_timeout = "cancel_run"
+loop_limit = 3
+rules = [{ class = "net.read.unlisted", decision = "deny" }]
+
+[budget]
+monthly_usd = 5
