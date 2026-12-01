@@ -1,0 +1,10 @@
+{
+  "client_id": "https://studioacas.com/corral/oauth/client.json",
+  "client_name": "Corral",
+  "client_uri": "https://studioacas.com/corral",
+  "redirect_uris": ["http://127.0.0.1/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "application_type": "native"
+}

@@ -563,9 +563,11 @@ dependencies = [
 name = "corral-tools"
 version = "0.0.1"
 dependencies = [
+ "base64 0.23.1",
  "cap-std",
  "corral-core",
  "corral-policy",
+ "getrandom 0.3.4",
  "reqwest",
  "serde",
  "serde_json",
