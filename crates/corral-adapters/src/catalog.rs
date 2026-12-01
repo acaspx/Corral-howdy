@@ -196,28 +196,44 @@ pub fn cli_agents_for(connected: &[Provider], added: &[CliAgent]) -> Vec<AgentCa
         .collect()
 }
 
-/// Runs each task with its agent's driver. An agent with no driver ends its run with a message.
+/// Runs each task with its agent's driver, else the fallback (the custom agents', TP-CUS-03). An
+/// agent with neither ends its run with a message.
 pub struct AgentRouter {
     drivers: HashMap<AgentId, Arc<dyn RunDriver>>,
+    fallback: Option<Arc<dyn RunDriver>>,
 }
 
 impl AgentRouter {
     /// A router over these drivers, by agent.
     pub fn new(drivers: HashMap<AgentId, Arc<dyn RunDriver>>) -> Self {
-        Self { drivers }
+        Self {
+            drivers,
+            fallback: None,
+        }
+    }
+
+    /// The same, running agents with no driver of their own on `fallback`.
+    pub fn with_fallback(self, fallback: Arc<dyn RunDriver>) -> Self {
+        Self {
+            fallback: Some(fallback),
+            ..self
+        }
+    }
+
+    fn driver(&self, agent: &AgentId) -> Option<&Arc<dyn RunDriver>> {
+        self.drivers.get(agent).or(self.fallback.as_ref())
     }
 }
 
 impl RunDriver for AgentRouter {
     /// Whether the agent's own driver pauses; an agent with no driver yet can't.
     fn pauses(&self, agent: &AgentId) -> bool {
-        self.drivers
-            .get(agent)
+        self.driver(agent)
             .is_some_and(|driver| driver.pauses(agent))
     }
 
     fn run(&self, request: RunRequest, sink: EventSink, cancel: CancelToken) -> RunFuture {
-        if let Some(driver) = self.drivers.get(&request.agent_id) {
+        if let Some(driver) = self.driver(&request.agent_id) {
             return driver.run(request, sink, cancel);
         }
         let name = provider_of(&request.agent_id)

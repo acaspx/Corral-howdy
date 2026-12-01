@@ -19,7 +19,7 @@ use corral_adapters::logos::{LogoFormat, check_logo};
 use corral_adapters::manifest::{Change, MAX_MANIFEST, Manifest};
 use corral_core::agent_name::AgentName;
 use corral_secrets::McpSecrets;
-use corral_tools::mcp::{ServerConfig, servers_to_toml, sha256_file};
+use corral_tools::mcp::{McpList, ServerConfig, list_from_toml, servers_to_toml, sha256_file};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -130,6 +130,14 @@ pub struct ImportedAgent {
     pub manifest: Manifest,
     /// Its folder.
     pub folder: PathBuf,
+}
+
+impl ImportedAgent {
+    /// Its icon, if its import kept one.
+    pub fn icon(&self) -> Option<PathBuf> {
+        let icon = self.folder.join(ICON_FILE);
+        icon.is_file().then_some(icon)
+    }
 }
 
 /// What a preview pinned, to check at import.
@@ -342,6 +350,25 @@ impl AgentManifests {
         }
         std::fs::remove_dir_all(&folder)
             .map_err(|e| format!("Couldn't remove {}: {e}", folder.display()))
+    }
+
+    /// The imported agent `agent`, if there's one: none for an ID that isn't a custom agent's.
+    pub fn get(&self, agent: &str) -> Result<Option<ImportedAgent>, String> {
+        if !custom_id_ok(agent) {
+            return Ok(None);
+        }
+        self.load(agent)
+    }
+
+    /// The MCP servers `agent`'s import pinned (T23).
+    pub fn servers(&self, agent: &ImportedAgent) -> Result<McpList, String> {
+        let path = agent.folder.join(SERVERS_FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(McpList::default()),
+            Err(e) => return Err(format!("Couldn't read {}: {e}", path.display())),
+        };
+        list_from_toml(&text).map_err(|e| format!("{} can't be used: {e}", path.display()))
     }
 
     /// The imported agent `agent`, if there's one.

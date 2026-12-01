@@ -65,6 +65,9 @@ pub struct ResponsesConfig {
     pub idle_timeout: Duration,
     /// How the request is paid for.
     pub route: Route,
+    /// A custom agent's persona, sent as the request's `instructions` and counted in each
+    /// estimate (TP-CUS-01). None for the catalog's agents.
+    pub instructions: Option<String>,
 }
 
 /// How a Responses request is paid for.
@@ -93,6 +96,7 @@ impl ResponsesConfig {
             max_attempts: 3,
             idle_timeout: Duration::from_secs(300),
             route: Route::ApiKey,
+            instructions: None,
         }
     }
 
@@ -109,6 +113,7 @@ impl ResponsesConfig {
             max_attempts: 3,
             idle_timeout: Duration::from_secs(300),
             route: Route::ChatGptPlan,
+            instructions: None,
         }
     }
 
@@ -132,7 +137,20 @@ impl ResponsesConfig {
             "store": false,
             "max_output_tokens": max_output_tokens,
         });
-        self.routed(body)
+        self.routed(self.instructed(body))
+    }
+
+    /// `body` with the persona as its `instructions`, if there is one.
+    fn instructed(&self, mut body: Value) -> Value {
+        if let Some(instructions) = &self.instructions {
+            body["instructions"] = Value::String(instructions.clone());
+        }
+        body
+    }
+
+    /// How many characters the persona adds to a request.
+    fn instruction_chars(&self) -> &str {
+        self.instructions.as_deref().unwrap_or_default()
     }
 
     /// `decoder`, reading plan codes when the request is on a ChatGPT plan.
@@ -165,7 +183,7 @@ impl ResponsesConfig {
     pub fn estimate(&self, prompt: &str) -> RequestEstimate {
         RequestEstimate {
             price: self.price,
-            input_tokens: input_token_bound(prompt),
+            input_tokens: input_token_bound(&format!("{}{prompt}", self.instruction_chars())),
             // No provider-side tools in the walking skeleton (TP-SKEL-02).
             tool_fees_micro_usd: 0,
             max_output_tokens: self.max_output_tokens,
@@ -288,7 +306,7 @@ impl ResponsesConfig {
             body["tool_choice"] = json!("auto");
             body["parallel_tool_calls"] = json!(false);
         }
-        self.routed(body)
+        self.routed(self.instructed(body))
     }
 
     /// The most one turn could cost: the conversation and the tools' descriptions count as input.
@@ -297,7 +315,8 @@ impl ResponsesConfig {
         conversation: &Conversation,
         tools: &[OfferedTool],
     ) -> RequestEstimate {
-        let input = json!({"input": conversation.items(), "tools": function_tools(tools)});
+        let input = json!({"instructions": self.instruction_chars(), "input": conversation.items(),
+            "tools": function_tools(tools)});
         RequestEstimate {
             price: self.price,
             input_tokens: input_token_bound(&input.to_string()),

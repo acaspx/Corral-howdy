@@ -102,7 +102,13 @@ impl McpServers {
     /// Starts `agent`'s servers in `cwd` as its list says now: a list that can't be used gives
     /// it none, and says why from then on.
     pub async fn start(&self, agent: &AgentId, cwd: &Path) {
-        let list = match self.load_list(agent) {
+        self.start_list(agent, cwd, self.load_list(agent)).await;
+    }
+
+    /// Starts `list` as `agent`'s servers in `cwd`: an imported agent's, pinned at its import
+    /// (TP-CUS-07). A list that can't be used gives it none, and says why from then on.
+    pub async fn start_list(&self, agent: &AgentId, cwd: &Path, list: Result<McpList, String>) {
+        let list = match list {
             Ok(list) => {
                 self.set_problem(agent, None);
                 list

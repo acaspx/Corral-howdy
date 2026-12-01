@@ -26,10 +26,11 @@
 //! own site. The choice is kept in `linked-apps.json` ([`crate::linked`]).
 
 use crate::agent_editor::AgentEditor;
+use crate::agent_manifests::{AgentManifests, ImportedAgent};
 use crate::agent_names::AgentNames;
 use crate::agent_policies::PolicyEditor;
 use crate::agent_settings::{AgentSettings, messages_config, responses_config, seed_caps};
-use crate::agent_tools::{allowing_provider_tools, file_tools_with};
+use crate::agent_tools::{agent_folder, allowing_provider_tools, file_tools_with};
 use crate::bridge::{
     AuthOutcome, BridgeError, Intent, NotificationRequest, PromptBarSnapshot, RosterSnapshot,
     VoiceAnswer, VoiceOutcome,
@@ -38,7 +39,10 @@ use crate::chatgpt_signin::ChatGptSignIn;
 use crate::claude_code::{ClaudeCodeRuns, ClaudeCodeSetup};
 use crate::corral_order::{CorralOrder, CorralSettingsView};
 use crate::corral_settings::{CorralControl, CorralSettings};
-use crate::corral_state::{CorralState, corral_with};
+use crate::corral_state::{CorralState, corral_with_custom};
+use crate::custom_agents::{
+    BuildCustom, CustomAgents, CustomClient, apply_limits, custom_cards, custom_client,
+};
 use crate::keys::Keys;
 use crate::keys::connected;
 use crate::linked::LinkedStore;
@@ -119,6 +123,8 @@ pub struct Corral {
     plan: Arc<ChatGptPlan>,
     /// Whether Claude Code's adapter is added (TP-ACP-16).
     claude_code: Arc<ClaudeCodeSetup>,
+    /// The imported agents (TP-CUS-06).
+    manifests: Arc<AgentManifests>,
 }
 
 impl Corral {
@@ -326,11 +332,13 @@ impl Corral {
     pub fn refresh(&self, store: &dyn SecretStore) {
         let connected = connected(store, &self.plan);
         let linked = self.linked_settings();
-        let agents = corral_with(
+        let custom = imported_agents(&self.manifests);
+        let agents = corral_with_custom(
             &connected,
             &linked,
             &self.names,
             &added_cli(&self.claude_code),
+            &custom_cards(&custom, &connected),
         );
         if let Some(controls) = &self.controls {
             // Only the agents Corral runs take tasks; a linked drop never does (ADR-005).
@@ -338,6 +346,7 @@ impl Corral {
         }
         self.feed.set_agents(agents.cards, linked);
         self.show_logos(&connected, &linked);
+        self.feed.show_icons(&custom);
     }
 
     fn linked_settings(&self) -> LinkedSettings {
@@ -461,7 +470,15 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
     }
     let names = app.state::<AgentNames>().inner().clone();
     let claude_code = Arc::clone(app.state::<Arc<ClaudeCodeSetup>>().inner());
-    let agents = corral_with(&connected, &linked, &names, &added_cli(&claude_code));
+    let manifests = Arc::clone(app.state::<Arc<AgentManifests>>().inner());
+    let custom = imported_agents(&manifests);
+    let agents = corral_with_custom(
+        &connected,
+        &linked,
+        &names,
+        &added_cli(&claude_code),
+        &custom_cards(&custom, &connected),
+    );
     let feed = Arc::new(CorralFeed {
         views: Mutex::new(CorralState::open(
             order,
@@ -473,6 +490,7 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
         clock: Arc::clone(&clock),
     });
     feed.publish_now()?;
+    feed.show_icons(&custom);
     // The main window's Corral section changes this corral.
     app.state::<Arc<CorralSettings>>()
         .attach(Arc::clone(&feed) as Arc<dyn CorralControl>);
@@ -488,6 +506,11 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
                 Provider::ALL
                     .iter()
                     .map(|provider| agent_for(*provider).id)
+                    .chain(
+                        custom
+                            .iter()
+                            .map(|agent| AgentId::from(agent.agent.as_str())),
+                    )
                     .filter(|agent| supervisor.can_pause(agent)),
             );
             Some(Arc::new(CorralControls::new(
@@ -515,6 +538,7 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
         touch_id: Arc::new(Mutex::new(TouchIdDesk::default())),
         plan,
         claude_code,
+        manifests,
     };
     // The slot is empty: this is its only writer, and `start` runs once.
     if corral_slot.set(corral.clone()).is_err() {
@@ -587,23 +611,34 @@ fn supervisor(
     // The e2e build's agents are scripted fakes (src/e2e.rs); they still run through this
     // supervisor and its budget meter.
     #[cfg(feature = "e2e")]
-    let drivers = crate::e2e::drivers();
+    let driver = AgentRouter::new(crate::e2e::drivers());
     #[cfg(not(feature = "e2e"))]
-    let drivers = provider_drivers(app, desk, &agent_editor)?;
-    let driver = AgentRouter::new(drivers);
+    let driver = {
+        let (drivers, custom) = provider_drivers(app, desk, &agent_editor)?;
+        // The imported agents run on their manifests (TP-CUS-07).
+        AgentRouter::new(drivers).with_fallback(custom)
+    };
     let built = Supervisor::with_ledger(
         SupervisorConfig::default(),
         BudgetConfig {
             per_run_cap_micro_usd: RUN_CAP_MICRO_USD,
         },
-        ledger,
+        Arc::clone(&ledger),
         Arc::new(driver),
         feed.watch(store),
         clock,
     );
     built.set_soft_limit(Some(SOFT_LIMIT_MICRO_USD));
+    // Each imported agent's caps, from its manifest (TP-CUS-08).
+    let custom = imported_agents(app.state::<Arc<AgentManifests>>().inner());
+    for problem in apply_limits(&built, &ledger, &custom) {
+        eprintln!("corral: {problem}");
+    }
     Ok(built)
 }
+
+/// The catalog's agents' drivers, by agent.
+type Drivers = HashMap<AgentId, Arc<dyn RunDriver>>;
 
 /// Each provider's agent, reaching it over HTTPS with its key from the Keychain (or, for GPT, the
 /// ChatGPT plan). Not used by the e2e build, whose agents are fakes.
@@ -612,7 +647,7 @@ fn provider_drivers(
     app: &AppHandle,
     desk: &Arc<CheckpointDesk>,
     agent_editor: &Arc<AgentEditor>,
-) -> Result<HashMap<AgentId, Arc<dyn RunDriver>>, String> {
+) -> Result<(Drivers, Arc<dyn RunDriver>), String> {
     let transport = ReqwestTransport::new().map_err(|e| format!("no HTTPS client: {e}"))?;
     let keys = app.state::<Keys>().0.clone();
     let transport: Arc<dyn Transport> = Arc::new(transport);
@@ -621,6 +656,7 @@ fn provider_drivers(
     let editor = app.state::<PolicyEditor>().inner().clone();
     let servers = Arc::clone(app.state::<Arc<McpServers>>().inner());
     start_mcp_servers(app, &servers);
+    let custom = custom_agents(app, desk, transport.clone(), keys.clone(), &servers);
     let grok = rebuilt_on_save(&editor, agent_editor, &servers, Provider::Xai, {
         let (app, desk, transport, keys) = (
             app.clone(),
@@ -661,7 +697,97 @@ fn provider_drivers(
             eprintln!("corral: Claude Code can't run without a home and data folder: {e}");
         }
     }
-    Ok(drivers)
+    Ok((drivers, custom))
+}
+
+/// The imported agents, or none when their manifests can't be read (said once, here).
+fn imported_agents(manifests: &AgentManifests) -> Vec<ImportedAgent> {
+    manifests.list().unwrap_or_else(|why| {
+        eprintln!("corral: no imported agents this time: {why}");
+        Vec::new()
+    })
+}
+
+/// The imported agents' driver (TP-CUS-07): each run is built from the agent's manifest as it
+/// is now, with its MCP servers, pinned at its import, started in its folder.
+#[cfg_attr(feature = "e2e", allow(dead_code))]
+fn custom_agents(
+    app: &AppHandle,
+    desk: &Arc<CheckpointDesk>,
+    transport: Arc<dyn Transport>,
+    keys: Arc<dyn SecretStore>,
+    servers: &Arc<McpServers>,
+) -> Arc<dyn RunDriver> {
+    let manifests = Arc::clone(app.state::<Arc<AgentManifests>>().inner());
+    match app.path().home_dir() {
+        Ok(home) => {
+            for agent in imported_agents(&manifests) {
+                let id = AgentId::from(agent.agent.as_str());
+                let folder = agent_folder(&home, agent.manifest.name.as_str());
+                let list = manifests.servers(&agent);
+                let servers = Arc::clone(servers);
+                tauri::async_runtime::spawn(async move {
+                    servers.start_list(&id, &folder, list).await;
+                });
+            }
+        }
+        Err(e) => eprintln!("corral: no home folder, so imported agents have no MCP servers: {e}"),
+    }
+    let build: BuildCustom = {
+        let (app, desk, servers) = (app.clone(), Arc::clone(desk), Arc::clone(servers));
+        Arc::new(move |agent: &ImportedAgent| {
+            custom_agent(
+                &app,
+                &desk,
+                transport.clone(),
+                keys.clone(),
+                &servers,
+                agent,
+            )
+        })
+    };
+    let version = {
+        let servers = Arc::clone(servers);
+        Arc::new(move |agent: &AgentId| servers.version(agent))
+    };
+    Arc::new(CustomAgents::new(manifests, build, version))
+}
+
+/// One imported agent as its manifest says: its client, and the file tools over
+/// `~/Corral/<name>` under its manifest's policy with its MCP servers' tools. Without its folder
+/// it doesn't run: it fails closed rather than running without its tools' limits.
+fn custom_agent(
+    app: &AppHandle,
+    desk: &Arc<CheckpointDesk>,
+    transport: Arc<dyn Transport>,
+    keys: Arc<dyn SecretStore>,
+    servers: &Arc<McpServers>,
+    agent: &ImportedAgent,
+) -> Result<Arc<dyn RunDriver>, String> {
+    let client = custom_client(&agent.manifest)?;
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|e| format!("no home folder: {e}"))?;
+    let id = AgentId::from(agent.agent.as_str());
+    let folder = agent_folder(&home, agent.manifest.name.as_str());
+    let (tools, said) = file_tools_with(
+        &folder,
+        Arc::clone(desk),
+        agent.manifest.policy.clone(),
+        |gateway, policy| servers.offer(&id, gateway, policy),
+    )?;
+    for missing in said {
+        eprintln!("corral: {}'s MCP tools: {missing}", agent.manifest.name);
+    }
+    Ok(match client {
+        CustomClient::Responses(config) => {
+            Arc::new(ResponsesAgent::new(transport, keys, config, tools))
+        }
+        CustomClient::Messages(config) => {
+            Arc::new(MessagesAgent::new(transport, keys, config, tools))
+        }
+    })
 }
 
 /// The CLI agents the user added.
@@ -1004,6 +1130,21 @@ impl CorralFeed {
     }
 
     /// Shows `agent`'s logo from `path`, if it's new.
+    /// Shows each imported agent's icon, if its import kept one (TP-CUS-06).
+    fn show_icons(&self, agents: &[ImportedAgent]) {
+        for agent in agents {
+            let Some(icon) = agent.icon() else { continue };
+            match icon.into_os_string().into_string() {
+                Ok(path) => self.set_logo(AgentId::from(agent.agent.as_str()), path),
+                Err(path) => eprintln!(
+                    "corral: {}'s icon path isn't UTF-8: {}",
+                    agent.manifest.name,
+                    path.to_string_lossy()
+                ),
+            }
+        }
+    }
+
     fn set_logo(&self, agent: AgentId, path: String) {
         let Ok(mut views) = self.views.lock() else {
             eprintln!("corral: the corral view is poisoned; the corral stops updating");
