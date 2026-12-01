@@ -35,6 +35,12 @@ const MAIN_WINDOW_PERMISSIONS: &[&str] = &[
     "allow-claude-code-status",
     "allow-add-claude-code",
     "allow-remove-claude-code",
+    "allow-mcp-servers",
+    "allow-add-mcp-server",
+    "allow-remove-mcp-server",
+    "allow-approve-mcp-server",
+    "allow-set-mcp-tool-rule",
+    "allow-set-mcp-trusted",
 ];
 
 fn main_window_capability() -> serde_json::Value {

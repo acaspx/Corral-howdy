@@ -128,8 +128,9 @@ fn mcp_servers(data: &std::path::Path) -> mcp_servers::McpServers {
     #[cfg(not(all(target_os = "macos", not(feature = "e2e"))))]
     let secrets: Arc<dyn corral_secrets::McpSecrets> =
         Arc::new(corral_secrets::MemoryMcpSecrets::default());
+    let reader = Arc::clone(&secrets);
     let lookup: corral_tools::mcp::SecretLookup =
-        Arc::new(move |item: &str| match secrets.get_mcp(item) {
+        Arc::new(move |item: &str| match reader.get_mcp(item) {
             Ok(Some(secret)) => Ok(secret.expose().to_owned()),
             Ok(None) => Err(format!("there's no Keychain item for {item}")),
             Err(e) => Err(e.to_string()),
@@ -139,6 +140,7 @@ fn mcp_servers(data: &std::path::Path) -> mcp_servers::McpServers {
         corral_tools::mcp::Hub::new(Arc::new(connector)),
         data.join("mcp-servers"),
     )
+    .with_secrets(secrets)
 }
 
 /// Each MCP server runs in its own process group, so it would outlive Corral: kill them all.
@@ -187,6 +189,12 @@ pub fn run() {
             claude_code::claude_code_status,
             claude_code::add_claude_code,
             claude_code::remove_claude_code,
+            mcp_servers::mcp_servers,
+            mcp_servers::add_mcp_server,
+            mcp_servers::remove_mcp_server,
+            mcp_servers::approve_mcp_server,
+            mcp_servers::set_mcp_tool_rule,
+            mcp_servers::set_mcp_trusted,
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, MENU_SHOW, "Show Corral", true, None::<&str>)?;

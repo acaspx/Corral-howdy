@@ -291,6 +291,13 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-42** Starting an agent runs its servers in its folder and moves its version on, so it's built again with their tools; the app starts Grok's, Claude's and GPT's at launch, in the background
 - **TP-MCP-43** A list that can't be used gives the agent no servers (the ones it had stop) and its tools say why (fail closed)
 - **TP-MCP-44** An agent's file tools gain its servers' tools, each decided as `mcp.call`
+- **TP-MCP-08** A tool's effective rule, as the settings show it, is what `decide` applies before any grant: its own rule, else the `mcp.call` rule or default, under the ceiling (`Policy::mcp_effective`)
+- **TP-MCP-50** Adding a server (`apps/desktop/src-tauri/tests/mcp_settings.rs`) records its program's SHA-256 (adding it is the approval, T23), keeps each secret in its own Keychain item `<agent>.<server>.<variable>` with only a reference in the list (T29), and starts it; the settings show it running with its tools, each tool's rule and the server's read-only hint, and never a secret's value
+- **TP-MCP-51** A server that can't be added (a name taken, a relative or missing program, a bad variable, a value with a space) changes nothing: no list change, no secret kept, and the refusal never holds a secret
+- **TP-MCP-52** Removing a server stops it and deletes its secrets
+- **TP-MCP-53** Approving records the program as it is now and starts the server again
+- **TP-MCP-54** A tool's rule and a server's trust are saved in the agent's policy, which bumps its version so it's built again; a bad tool name, an unknown agent or a policy that can't be used is refused
+- **TP-MCP-55** A list that can't be used is shown with why, and isn't added to
 - **TP-MAN-01** Unknown keys rejected
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)

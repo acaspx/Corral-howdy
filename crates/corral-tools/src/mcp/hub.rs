@@ -6,7 +6,7 @@
 //! program run only while its SHA-256 matches.
 
 use super::rpc::one_line;
-use super::{McpClient, McpCommand, McpProcess, ServerConfig, ToolList, offer};
+use super::{McpClient, McpCommand, McpProcess, McpTool, ServerConfig, ToolList, offer};
 use crate::{BoxFuture, ToolGateway};
 use corral_core::ids::AgentId;
 use corral_policy::Policy;
@@ -43,8 +43,20 @@ pub trait Connector: Send + Sync + 'static {
 }
 
 struct Running {
+    name: String,
     client: Arc<McpClient>,
     tools: ToolList,
+}
+
+/// How one of an agent's servers is doing, for the settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerStatus {
+    /// Its name.
+    pub name: String,
+    /// The tools it offers while it runs; none when it didn't start.
+    pub tools: Vec<McpTool>,
+    /// Why it didn't start, if it didn't.
+    pub problem: Option<String>,
 }
 
 #[derive(Default)]
@@ -53,7 +65,8 @@ struct AgentServers {
     cwd: PathBuf,
     running: Vec<Running>,
     processes: Vec<McpProcess>,
-    problems: Vec<String>,
+    /// Server name and why it didn't start.
+    problems: Vec<(String, String)>,
     version: u64,
 }
 
@@ -112,13 +125,14 @@ impl Hub {
             match start.await {
                 Ok(Ok(connected)) => {
                     next.running.push(Running {
+                        name: name.clone(),
                         client: connected.client,
                         tools: connected.tools,
                     });
                     next.processes.extend(connected.process);
                 }
-                Ok(Err(why)) => next.problems.push(format!("{name} didn't start: {why}")),
-                Err(e) => next.problems.push(format!("{name} didn't start: {e}")),
+                Ok(Err(why)) => next.problems.push((name, why)),
+                Err(e) => next.problems.push((name, e.to_string())),
             }
         }
         next.version = self.versions.fetch_add(1, Ordering::Relaxed) + 1;
@@ -144,7 +158,7 @@ impl Hub {
         let Some(servers) = agents.get(agent) else {
             return Vec::new();
         };
-        let mut said = servers.problems.clone();
+        let mut said = said_problems(&servers.problems);
         for running in &servers.running {
             said.extend(offer(
                 gateway,
@@ -170,10 +184,31 @@ impl Hub {
         match self.agents.lock() {
             Ok(agents) => agents
                 .get(agent)
-                .map(|s| s.problems.clone())
+                .map(|s| said_problems(&s.problems))
                 .unwrap_or_default(),
             Err(_) => vec!["the MCP servers' state is poisoned".into()],
         }
+    }
+
+    /// How each of `agent`'s servers is doing: running with its tools, or why it didn't start.
+    pub fn status(&self, agent: &AgentId) -> Vec<ServerStatus> {
+        let Ok(agents) = self.agents.lock() else {
+            return Vec::new();
+        };
+        let Some(servers) = agents.get(agent) else {
+            return Vec::new();
+        };
+        let running = servers.running.iter().map(|r| ServerStatus {
+            name: r.name.clone(),
+            tools: r.tools.tools.clone(),
+            problem: None,
+        });
+        let stopped = servers.problems.iter().map(|(name, why)| ServerStatus {
+            name: name.clone(),
+            tools: Vec::new(),
+            problem: Some(why.clone()),
+        });
+        running.chain(stopped).collect()
     }
 
     /// Kills every server at once, without waiting (the app is quitting: a server runs in its own
@@ -210,6 +245,13 @@ impl Hub {
             process.stop(STOP_GRACE).await;
         }
     }
+}
+
+fn said_problems(problems: &[(String, String)]) -> Vec<String> {
+    problems
+        .iter()
+        .map(|(name, why)| format!("{name} didn't start: {why}"))
+        .collect()
 }
 
 /// Starts servers as child processes ([`McpProcess`]) with `parent`'s environment scrubbed and

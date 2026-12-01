@@ -349,6 +349,51 @@ impl PolicyEditor {
     }
 }
 
+impl PolicyEditor {
+    /// Sets or clears `tool`'s own rule (`<server>/<tool>`) in `agent`'s policy and bumps its
+    /// version (TP-MCP-54). A policy that can't be used is refused, not replaced: the policy
+    /// editor shows why.
+    pub fn set_mcp_rule(
+        &self,
+        agent: &str,
+        tool: &str,
+        rule: Option<RuleChoice>,
+    ) -> Result<(), String> {
+        self.change(agent, |policy| {
+            policy.with_mcp_rule(tool, rule.map(Rule::from))
+        })
+    }
+
+    /// Trusts `server`'s output in `agent`'s policy, or stops trusting it, and bumps its version.
+    pub fn set_mcp_trusted(&self, agent: &str, server: &str, trusted: bool) -> Result<(), String> {
+        self.change(agent, |policy| policy.with_mcp_trusted(server, trusted))
+    }
+
+    fn change(
+        &self,
+        agent: &str,
+        edit: impl FnOnce(&Policy) -> Result<Policy, corral_policy::PolicyError>,
+    ) -> Result<(), String> {
+        let card = Provider::ALL
+            .into_iter()
+            .map(|provider| self.names.card(provider))
+            .find(|card| card.id.as_str() == agent)
+            .ok_or_else(|| format!("{agent:?} isn't an agent Corral keeps a policy for"))?;
+        // One save at a time, so two never interleave their read and write.
+        let mut versions = self.versions.lock().unwrap_or_else(PoisonError::into_inner);
+        let current = self.policies.load(&card.id).map_err(|why| {
+            format!(
+                "{}'s saved policy can't be used ({why}). Fix it in the policy editor first.",
+                card.name
+            )
+        })?;
+        let edited = edit(&current).map_err(|e| sentence(&e.to_string()))?;
+        self.policies.save(&card.id, &edited)?;
+        *versions.entry(card.id.clone()).or_insert(0) += 1;
+        Ok(())
+    }
+}
+
 /// `name` as an action class, or why not.
 fn class_named(name: &str) -> Result<ActionClass, String> {
     serde_json::from_value(serde_json::Value::String(name.to_owned()))

@@ -846,7 +846,7 @@ fn start_mcp_servers(app: &AppHandle, servers: &Arc<McpServers>) {
         }
     };
     let names = app.state::<AgentNames>();
-    for provider in [Provider::Xai, Provider::Anthropic, Provider::OpenAi] {
+    for provider in crate::mcp_servers::MCP_PROVIDERS {
         let agent = agent_for(provider).id;
         let folder = names.folder(&home, &agent);
         let servers = Arc::clone(servers);
