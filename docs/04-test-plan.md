@@ -307,6 +307,10 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-63** Adding a server sends its name, program, arguments (one a line, blanks dropped) and secrets (values in password fields); after it's added the window forgets the values; a refused add says why and keeps the form
 - **TP-MCP-64** A server that didn't start says why and can be approved again or removed
 - **TP-MCP-65** A list that can't be used says why, per agent, and offers no add form
+- **TP-MCP-66** A remote server in the main window's MCP servers section (`apps/desktop/src/McpRemoteServers.test.tsx`) shows connected, connecting or not connected, its address, whether it has a token ("In the Keychain", never the token), its trust switch and its tools' rules; it can be removed, and there's nothing to approve
+- **TP-MCP-67** Adding a remote server ("Remote" in the add form's "Where it runs") sends its name, address and token (a password field; empty sends none); after it's added the window forgets the token
+- **TP-MCP-68** A refused remote add says why and keeps the form
+- **TP-MCP-69** A remote server that didn't connect says why and can be removed, not approved
 - **TP-MCP-70** Remote servers (`crates/corral-tools/tests/mcp_http.rs`) are saved beside local ones in the agent's list, names unique across both; an address is HTTPS, or plain HTTP only to this Mac, with no user, password or fragment; a token is a `keychain:<item>` reference, and a literal token is refused without being repeated
 - **TP-MCP-71** The handshake over streamable HTTP sends the token as a bearer token, keeps the session ID the server gives (visible ASCII, bounded) and sends it, with the protocol version, on every later message
 - **TP-MCP-72** An answer sent as an event stream is read; other messages in the stream change nothing

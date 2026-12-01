@@ -85,7 +85,14 @@ describe("accessibility", () => {
           !el.matches(":disabled, [aria-disabled='true']") && !el.closest("[aria-hidden='true']"),
       );
       expect(controls.length).toBeGreaterThan(20);
+      // An ARIA radio group (Glaze's segmented control) is one stop too: only its checked radio
+      // is in the tab order, the others are reached with the arrow keys (roving tabindex).
+      const roving = (el: HTMLElement) =>
+        el.getAttribute("role") === "radio" &&
+        el.getAttribute("aria-checked") !== "true" &&
+        el.closest('[role="radiogroup"]')?.querySelector('[role="radio"][aria-checked="true"]') != null;
       for (const el of controls) {
+        if (roving(el)) continue;
         expect(el.tabIndex, el.outerHTML.slice(0, 80)).toBeGreaterThanOrEqual(0);
       }
       const reached: HTMLElement[] = [];
@@ -98,11 +105,12 @@ describe("accessibility", () => {
       // A radio group is one stop: the arrow keys move within it.
       const stops = controls.filter(
         (el) =>
-          !(el instanceof HTMLInputElement && el.type === "radio") ||
+          !roving(el) &&
+          (!(el instanceof HTMLInputElement && el.type === "radio") ||
           el.checked ||
           !controls.some(
             (o) => o instanceof HTMLInputElement && o.type === "radio" && o.name === el.name && o.checked,
-          ),
+          )),
       );
       expect(reached.map((el) => el.outerHTML.slice(0, 60))).toEqual(
         stops.map((el) => el.outerHTML.slice(0, 60)),
