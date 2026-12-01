@@ -11,7 +11,7 @@
 
 use corral_core::ids::AgentId;
 use corral_core::mention::Addressee;
-use corral_core::voice::understood;
+use corral_core::voice::{Spoken, hear, understood};
 use std::process::ExitCode;
 
 /// M6's exit.
@@ -104,6 +104,7 @@ fn run(phrase_file: &str, heard_file: &str) -> Result<bool, String> {
     let mut as_heard = Score::default();
     let mut as_taken = Score::default();
     let mut misses = Vec::new();
+    let mut not_commands = Vec::new();
     for (phrase, (said, words)) in phrases.iter().zip(&heard) {
         if phrase != said {
             return Err(format!(
@@ -111,6 +112,9 @@ fn run(phrase_file: &str, heard_file: &str) -> Result<bool, String> {
             ));
         }
         let taken = understood(words, &agents);
+        if let Spoken::Dictation(_) = hear(words, &agents) {
+            not_commands.push(flat(words));
+        }
         let raw = score(phrase, words);
         let took = score(phrase, &taken);
         as_heard = as_heard.add(raw);
@@ -139,6 +143,16 @@ fn run(phrase_file: &str, heard_file: &str) -> Result<bool, String> {
         as_heard.rate() * 100.0,
         as_heard.errors
     );
+    println!();
+    match not_commands.as_slice() {
+        [] => println!("Every phrase was taken as a command."),
+        some => println!(
+            "{} of {} phrases weren't taken as a command, so would land in the prompt bar unsent: {}.",
+            some.len(),
+            phrases.len(),
+            some.join("; ")
+        ),
+    }
     if !misses.is_empty() {
         println!();
         println!("| Said | Heard | Taken as | Errors |");
