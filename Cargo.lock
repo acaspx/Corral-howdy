@@ -491,6 +491,7 @@ dependencies = [
 name = "corral-desktop"
 version = "0.0.1"
 dependencies = [
+ "base64 0.23.1",
  "corral-adapters",
  "corral-core",
  "corral-policy",
@@ -507,6 +508,7 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "ts-rs",
+ "url",
 ]
 
 [[package]]

@@ -61,7 +61,8 @@ const isKind = (value: string): value is Kind => value === "local" || value === 
 /**
  * The MCP server settings (M5 item 6, TP-MCP-60..69): for each agent, its MCP servers on this
  * Mac (running or why not, the program, the secrets by name) and remote ones (connected or why
- * not, the address, whether it has a token), each server's tools with their rules, whether its
+ * not, the address, whether it has a token or is signed in, with Sign in and Sign out), each
+ * server's tools with their rules, whether its
  * output is trusted, and a form to add either kind. The core starts and checks the servers,
  * keeps secrets and tokens in the Keychain and decides every call; this only shows them and
  * sends changes, and never shows a secret or a token.
@@ -72,6 +73,8 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [nextKey, setNextKey] = useState(1);
   const [busy, setBusy] = useState(false);
+  // The server being signed in to, as "<agent>/<name>", while the browser is open.
+  const [signingIn, setSigningIn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const headingId = useId();
 
@@ -104,6 +107,16 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
       return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Signs in in the browser; the section waits, and says where to finish. */
+  async function signIn(agent: string, name: string) {
+    setSigningIn(`${agent}/${name}`);
+    try {
+      await change(() => api.signIn(agent, name));
+    } finally {
+      setSigningIn(null);
     }
   }
 
@@ -194,6 +207,9 @@ export function McpServers({ api = mcpApi }: { api?: McpApi }) {
               onRule={(tool, rule) => void change(() => api.setRule(view.agent, tool.id, rule))}
               onTrust={(trusted) => void change(() => api.setTrusted(view.agent, remote.name, trusted))}
               onRemove={() => void change(() => api.remove(view.agent, remote.name))}
+              signingIn={signingIn === `${view.agent}/${remote.name}`}
+              onSignIn={() => void signIn(view.agent, remote.name)}
+              onSignOut={() => void change(() => api.signOut(view.agent, remote.name))}
             />
           ))}
           {!view.problem && (
@@ -426,12 +442,18 @@ function Remote({
   onRule,
   onTrust,
   onRemove,
+  signingIn,
+  onSignIn,
+  onSignOut,
 }: {
   remote: McpRemoteView;
   busy: boolean;
   onRule: (tool: McpToolView, rule: RuleChoice | null) => void;
   onTrust: (trusted: boolean) => void;
   onRemove: () => void;
+  signingIn: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
 }) {
   const nameId = useId();
   return (
@@ -466,7 +488,18 @@ function Remote({
               <DataListLabel>Token</DataListLabel>
               <DataListValue>{remote.hasToken ? "In the Keychain" : "None"}</DataListValue>
             </DataListItem>
+            {!remote.hasToken && (
+              <DataListItem>
+                <DataListLabel>Sign-in</DataListLabel>
+                <DataListValue>{remote.signedIn ? "Signed in" : "Not signed in"}</DataListValue>
+              </DataListItem>
+            )}
           </DataList>
+          {signingIn && (
+            <p className="type-body-sm text-text-2" role="status">
+              Finish signing in in your browser. Corral waits up to five minutes.
+            </p>
+          )}
           <Trust name={remote.name} trusted={remote.trusted} busy={busy} onTrust={onTrust} />
         </CardContent>
         <Tools name={remote.name} tools={remote.tools} busy={busy} onRule={onRule} />
@@ -474,6 +507,29 @@ function Remote({
           <Button variant="secondary" size="sm" disabled={busy} aria-label={`Remove ${remote.name}`} onClick={onRemove}>
             Remove
           </Button>
+          {!remote.hasToken &&
+            (remote.signedIn ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                aria-label={`Sign out of ${remote.name}`}
+                onClick={onSignOut}
+              >
+                Sign out
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                pending={signingIn}
+                pendingLabel="Signing in"
+                disabled={busy && !signingIn}
+                aria-label={`Sign in to ${remote.name}`}
+                onClick={onSignIn}
+              >
+                Sign in
+              </Button>
+            ))}
         </CardFooter>
       </Card>
     </div>

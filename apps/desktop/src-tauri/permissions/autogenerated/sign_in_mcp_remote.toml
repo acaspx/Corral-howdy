@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sign-in-mcp-remote"
+description = "Enables the sign_in_mcp_remote command without any pre-configured scope."
+commands.allow = ["sign_in_mcp_remote"]
+
+[[permission]]
+identifier = "deny-sign-in-mcp-remote"
+description = "Denies the sign_in_mcp_remote command without any pre-configured scope."
+commands.deny = ["sign_in_mcp_remote"]

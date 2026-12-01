@@ -31,6 +31,10 @@ export interface McpApi {
   add(agent: string, server: McpServerForm): Promise<McpAgentView[]>;
   /** Adds a remote server; its token goes to the Keychain and is never sent back. */
   addRemote(agent: string, remote: McpRemoteForm): Promise<McpAgentView[]>;
+  /** Signs in to a remote server in the browser; resolves once the user has finished there. */
+  signIn(agent: string, name: string): Promise<McpAgentView[]>;
+  /** Signs out of a remote server: its sign-in is deleted. */
+  signOut(agent: string, name: string): Promise<McpAgentView[]>;
   remove(agent: string, name: string): Promise<McpAgentView[]>;
   /** Approves a server's program as it is now. */
   approve(agent: string, name: string): Promise<McpAgentView[]>;
@@ -44,6 +48,8 @@ export const mcpApi: McpApi = {
   list: () => invoke<McpAgentView[]>("mcp_servers"),
   add: (agent, server) => invoke<McpAgentView[]>("add_mcp_server", { agent, server }),
   addRemote: (agent, remote) => invoke<McpAgentView[]>("add_mcp_remote", { agent, remote }),
+  signIn: (agent, name) => invoke<McpAgentView[]>("sign_in_mcp_remote", { agent, name }),
+  signOut: (agent, name) => invoke<McpAgentView[]>("sign_out_mcp_remote", { agent, name }),
   remove: (agent, name) => invoke<McpAgentView[]>("remove_mcp_server", { agent, name }),
   approve: (agent, name) => invoke<McpAgentView[]>("approve_mcp_server", { agent, name }),
   setRule: (agent, tool, rule) => invoke<McpAgentView[]>("set_mcp_tool_rule", { agent, tool, rule }),

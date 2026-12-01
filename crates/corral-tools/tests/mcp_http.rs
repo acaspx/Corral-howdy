@@ -159,12 +159,14 @@ fn tp_mcp_70_remote_servers_are_saved_beside_local_ones() {
             RemoteConfig {
                 name: "notes".into(),
                 url: URL.into(),
-                token: Some("grok.notes.token".into())
+                token: Some("grok.notes.token".into()),
+                sign_in: None,
             },
             RemoteConfig {
                 name: "local".into(),
                 url: "http://127.0.0.1:8931/mcp".into(),
-                token: None
+                token: None,
+                sign_in: None,
             },
         ]
     );
@@ -374,6 +376,7 @@ fn notes_remote() -> RemoteConfig {
         name: "notes".into(),
         url: URL.into(),
         token: Some("grok.notes.token".into()),
+        sign_in: None,
     }
 }
 

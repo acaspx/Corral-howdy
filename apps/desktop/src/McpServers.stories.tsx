@@ -95,3 +95,24 @@ export const AddRemote: Story = {
     await expect(canvas.getByRole("button", { name: "Add server" })).toBeEnabled();
   },
 };
+
+/** A remote server that needs a sign-in: Sign in opens the browser. */
+export const RemoteNeedsSignIn: Story = {
+  args: {
+    api: mcpApi(
+      mcpViews([], null, [
+        mcpRemote({
+          hasToken: false,
+          running: false,
+          tools: [],
+          problem: "docs needs a sign-in. Sign in from its settings.",
+        }),
+      ]),
+    ),
+  },
+};
+
+/** A remote server signed in with OAuth: connected, with Sign out. */
+export const RemoteSignedIn: Story = {
+  args: { api: mcpApi(mcpViews([], null, [mcpRemote({ hasToken: false, signedIn: true })])) },
+};

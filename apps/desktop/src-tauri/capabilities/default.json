@@ -37,6 +37,8 @@
     "allow-approve-mcp-server",
     "allow-set-mcp-tool-rule",
     "allow-set-mcp-trusted",
-    "allow-add-mcp-remote"
+    "allow-add-mcp-remote",
+    "allow-sign-in-mcp-remote",
+    "allow-sign-out-mcp-remote"
   ]
 }

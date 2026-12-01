@@ -52,7 +52,8 @@ impl Browser for SystemBrowser {
     }
 }
 
-fn open_url(url: &str) -> Result<(), String> {
+/// Opens `url` in the default browser.
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
     match std::process::Command::new("/usr/bin/open")
         .arg(url)
         .status()

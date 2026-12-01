@@ -86,6 +86,9 @@ pub enum McpConfigError {
     /// A server name twice.
     #[error("{0} is listed twice")]
     Duplicate(String),
+    /// A remote server with both a token and a sign-in.
+    #[error("{0} has both a token and a sign-in: keep one")]
+    TokenAndSignIn(String),
     /// More than [`MAX_SERVERS`] servers.
     #[error("at most {MAX_SERVERS} MCP servers per agent (got {0})")]
     TooMany(usize),
@@ -103,6 +106,9 @@ pub struct RemoteConfig {
     pub url: String,
     /// The Keychain item its bearer token is read from at start, if it takes one.
     pub token: Option<String>,
+    /// The Keychain item its OAuth sign-in is kept in, once the user has signed in (ADR-019).
+    /// A server has a token or a sign-in, not both.
+    pub sign_in: Option<String>,
 }
 
 /// An agent's whole list: servers on this Mac and servers over the network.
@@ -130,6 +136,8 @@ struct RemoteFile {
     url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sign_in: Option<String>,
 }
 
 /// The longest remote address.
@@ -193,6 +201,7 @@ pub fn list_to_toml(list: &McpList) -> Result<String, McpConfigError> {
                 name: r.name.clone(),
                 url: r.url.clone(),
                 token: r.token.as_ref().map(|item| format!("{KEYCHAIN}{item}")),
+                sign_in: r.sign_in.as_ref().map(|item| format!("{KEYCHAIN}{item}")),
             })
             .collect(),
     };
@@ -235,22 +244,28 @@ fn checked_remote(raw: RemoteFile) -> Result<RemoteConfig, McpConfigError> {
     if !url_ok(&raw.url) {
         return Err(McpConfigError::BadUrl(name));
     }
-    let token = match raw.token {
-        None => None,
+    let item = |reference: Option<String>, what: &str| match reference {
+        None => Ok(None),
         Some(reference) => {
             let Some(item) = reference.strip_prefix(KEYCHAIN) else {
-                return Err(McpConfigError::LiteralSecret(format!("{name}'s token")));
+                return Err(McpConfigError::LiteralSecret(format!("{name}'s {what}")));
             };
             if !item_ok(item) {
-                return Err(McpConfigError::BadSecretRef(format!("{name}'s token")));
+                return Err(McpConfigError::BadSecretRef(format!("{name}'s {what}")));
             }
-            Some(item.to_owned())
+            Ok(Some(item.to_owned()))
         }
     };
+    let token = item(raw.token, "token")?;
+    let sign_in = item(raw.sign_in, "sign-in")?;
+    if token.is_some() && sign_in.is_some() {
+        return Err(McpConfigError::TokenAndSignIn(name));
+    }
     Ok(RemoteConfig {
         name,
         url: raw.url,
         token,
+        sign_in,
     })
 }
 

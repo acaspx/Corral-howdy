@@ -33,6 +33,8 @@ const COMMANDS: &[&str] = &[
     "mcp_servers",
     "add_mcp_server",
     "add_mcp_remote",
+    "sign_in_mcp_remote",
+    "sign_out_mcp_remote",
     "remove_mcp_server",
     "approve_mcp_server",
     "set_mcp_tool_rule",

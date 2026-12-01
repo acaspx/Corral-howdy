@@ -531,6 +531,10 @@ url: string,
  */
 hasToken: boolean,
 /**
+ * Whether it's signed in (its sign-in is in the Keychain). Never a token.
+ */
+signedIn: boolean,
+/**
  * Whether its output is trusted (it doesn't taint the run).
  */
 trusted: boolean,
