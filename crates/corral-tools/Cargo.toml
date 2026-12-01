@@ -25,6 +25,10 @@ url = "2"
 tokio = { version = "1", features = ["sync", "time", "macros", "rt", "io-util", "process"] }
 # An MCP server's program runs only while its SHA-256 is the one recorded (TP-MAN-04, T23).
 sha2 = "0.11"
+# OAuth sign-in (ADR-019): PKCE verifiers and `state` from the system's random source, encoded
+# base64url as RFC 7636 asks.
+getrandom = "0.3"
+base64 = "0.23"
 # The filesystem sandbox opens everything beneath a directory handle, so a path can't escape the
 # agent's folder through `..` or a symlink, even if the folder changes under it (TOCTOU).
 cap-std = "4"
