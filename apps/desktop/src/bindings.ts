@@ -537,7 +537,11 @@ own: RuleChoice | null,
 /**
  * What the policy does with a call to it.
  */
-rule: RuleChoice, };
+rule: RuleChoice,
+/**
+ * What it would do without the tool's own rule: the agent's `mcp.call` rule.
+ */
+default: RuleChoice, };
 
 export type McpServerForm = {
 /**

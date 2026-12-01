@@ -21,6 +21,7 @@ const notes = (over: Partial<McpServerView> = {}): McpServerView => ({
       readOnlyHint: true,
       own: "allow",
       rule: "allow",
+      default: "ask",
     },
     {
       id: "notes/create_note",
@@ -29,6 +30,7 @@ const notes = (over: Partial<McpServerView> = {}): McpServerView => ({
       readOnlyHint: null,
       own: null,
       rule: "ask",
+      default: "ask",
     },
   ],
   ...over,
