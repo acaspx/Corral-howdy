@@ -20,6 +20,7 @@ pub mod surface;
 pub mod touch_id;
 
 pub mod agent_editor;
+pub mod agent_manifests;
 pub mod agent_names;
 pub mod agent_policies;
 pub mod agent_settings;
