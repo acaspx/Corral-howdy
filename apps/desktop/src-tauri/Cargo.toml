@@ -27,6 +27,8 @@ swift-rs = { version = "1.0.7", features = ["build"], optional = true }
 [dependencies]
 # An MCP server's OAuth sign-in is kept in the Keychain as base64url JSON (ADR-019).
 base64 = "0.23"
+# A manifest is imported only if it's byte for byte the one previewed (TP-MAN-02).
+sha2 = "0.11"
 tauri = { version = "2", features = ["tray-icon"] }
 # `ts`: the trace viewer's types for the main window (TP-IPC-06).
 corral-core = { path = "../../../crates/corral-core", features = ["ts"] }
