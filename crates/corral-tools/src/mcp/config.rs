@@ -295,36 +295,64 @@ fn item_ok(item: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
 }
 
-fn checked(raw: ServerFile) -> Result<ServerConfig, McpConfigError> {
-    let name = raw.name;
+/// An MCP server as a manifest names it (M5 item 5): its program by absolute path, not yet
+/// pinned to a SHA-256. Checked like a server in an agent's list; pinned when it's added
+/// (T23).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerLaunch {
+    /// Its name in Corral: the `<server>` in `<server>/<tool>`.
+    pub name: String,
+    /// Its program, by absolute path.
+    pub program: PathBuf,
+    /// The program's arguments.
+    pub args: Vec<String>,
+    /// Variable name to the Keychain item its value is read from at launch.
+    pub secrets: BTreeMap<String, String>,
+}
+
+impl ServerLaunch {
+    /// This server, its program pinned at `sha256` (lowercase hex, checked when the list is
+    /// read).
+    pub fn pinned(self, sha256: String) -> ServerConfig {
+        ServerConfig {
+            name: self.name,
+            program: self.program,
+            sha256,
+            args: self.args,
+            secrets: self.secrets,
+        }
+    }
+}
+
+/// A server's name, program, arguments and secrets, checked as an agent's list checks them: a
+/// usable name, an absolute program, bounded arguments without NUL, and each secret an
+/// `UPPER_CASE` variable Corral doesn't pass on, naming a Keychain item (`keychain:<item>`),
+/// never holding the value (T29). An error names the variable, never the value.
+pub fn checked_launch(
+    name: String,
+    program: &str,
+    args: Vec<String>,
+    secrets: BTreeMap<String, String>,
+) -> Result<ServerLaunch, McpConfigError> {
     if corral_policy::mcp_tool(&name, "tool").is_err() {
         return Err(McpConfigError::BadName(name));
     }
-    let program = PathBuf::from(&raw.program);
-    if !program.is_absolute() || raw.program.contains('\0') {
+    let path = PathBuf::from(program);
+    if !path.is_absolute() || program.contains('\0') {
         return Err(McpConfigError::NotAbsolute(name));
     }
-    let hex = raw.sha256.len() == 64
-        && raw
-            .sha256
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    if !hex {
-        return Err(McpConfigError::BadHash(name));
-    }
-    if raw.args.len() > MAX_ARGS
-        || raw
-            .args
+    if args.len() > MAX_ARGS
+        || args
             .iter()
             .any(|arg| arg.len() > MAX_ARG || arg.contains('\0'))
     {
         return Err(McpConfigError::BadArgs(name));
     }
-    if raw.secrets.len() > MAX_SECRETS {
+    if secrets.len() > MAX_SECRETS {
         return Err(McpConfigError::TooManySecrets(name));
     }
-    let mut secrets = BTreeMap::new();
-    for (var, reference) in raw.secrets {
+    let mut items = BTreeMap::new();
+    for (var, reference) in secrets {
         let var_ok = var.len() <= 64
             && var
                 .bytes()
@@ -343,13 +371,25 @@ fn checked(raw: ServerFile) -> Result<ServerConfig, McpConfigError> {
         if !item_ok(item) {
             return Err(McpConfigError::BadSecretRef(var));
         }
-        secrets.insert(var, item.to_owned());
+        items.insert(var, item.to_owned());
     }
-    Ok(ServerConfig {
+    Ok(ServerLaunch {
         name,
-        program,
-        sha256: raw.sha256,
-        args: raw.args,
-        secrets,
+        program: path,
+        args,
+        secrets: items,
     })
+}
+
+fn checked(raw: ServerFile) -> Result<ServerConfig, McpConfigError> {
+    let launch = checked_launch(raw.name, &raw.program, raw.args, raw.secrets)?;
+    let hex = raw.sha256.len() == 64
+        && raw
+            .sha256
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !hex {
+        return Err(McpConfigError::BadHash(launch.name));
+    }
+    Ok(launch.pinned(raw.sha256))
 }

@@ -27,7 +27,7 @@ mod rpc;
 pub use client::{McpClient, McpOutput, McpTool, ServerInfo, ToolList};
 pub use config::{
     MAX_ARGS, MAX_SECRETS, MAX_SERVERS, McpConfigError, McpList, RemoteConfig, ServerConfig,
-    list_from_toml, list_to_toml, servers_from_toml, servers_to_toml,
+    ServerLaunch, checked_launch, list_from_toml, list_to_toml, servers_from_toml, servers_to_toml,
 };
 pub use http::{Http, HttpReply, ReqwestHttp};
 pub use hub::{Connected, Connector, Hub, ProcessConnector, SecretLookup, ServerStatus, SignIns};

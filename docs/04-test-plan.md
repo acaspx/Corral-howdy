@@ -341,10 +341,11 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-76** A remote server's tools join the agent's like a local server's, through the hub
 - **TP-MCP-77** A remote server whose token can't be read from the Keychain doesn't start and nothing is sent; a connector that can't reach the network refuses remote servers
 - **TP-MCP-78** Adding or removing a local server in the settings (`apps/desktop/src-tauri/tests/mcp_settings.rs`) keeps the agent's remote servers, and a remote server's name is taken for a local one too
-- **TP-MAN-01** Unknown keys rejected
+- **TP-MAN-01** Unknown keys rejected, anywhere (`crates/corral-adapters/tests/manifest.rs`, `corral_adapters::manifest`); at most 64 KB; the name an agent name, the adapter `native` (others can't come from a manifest yet), a known provider, a plain model ID, a persona of at most 8,000 characters; provider tools only ones that provider offers Corral, once each, and only when the profile allows `provider_tools`; exactly the one profile `[policy]` names, held to the global ceilings like a saved one, its folders inside `~/Corral` (never `~/Corral` itself, `..` or another place); caps above $0 and at most $10,000, the monthly one not under the per-run one
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)
 - **TP-MAN-04** Launching an MCP server or ACP command asks once per (path, SHA-256); a changed binary asks again. For an ACP agent so far (`acp_launch.rs`): `AcpDriver::with_pin` runs the resolved program only while its SHA-256 matches, and a changed or missing one doesn't start; the asking is the manifest import's
+- **TP-MAN-06** What an imported agent could do is summed up line by line (`Manifest::summary`): the provider and model; each class whose rule isn't the default, wider or narrower; provider tools, folders, domains, MCP servers with their programs, arguments and secret variables (never values), MCP tool rules and trusted servers, and caps. A new agent is compared with the defaults; an update with the agent it replaces (added, removed, wider, narrower, unchanged). `widens` says whether it asks for anything more
 - **TP-MAN-05** An MCP server's `secrets` are Keychain references only: a literal value is rejected; at launch only the named variables reach that server's environment; the import summary lists them (T29). In the server list (`mcp_servers.rs`): a literal value where a reference belongs is refused, and the refusal never repeats it
 
 ### Secrets and IPC (protected)
@@ -428,7 +429,7 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-SHAPE-10** Morph timing follows real time: settle times at 60 Hz and 120 Hz are within 20%
 - **TP-SHAPE-11** A long stall (sleep, busy main thread) is clamped; the spring never explodes
 - **TP-LOGO-01** Import accepts PNG, PDF and SVG ≤ 1 MB; rejects larger files and other types; the stored copy is ≤ 1024 px
-- **TP-LOGO-02** SVG import strips scripts and external references and rasterizes once; manifest `icon` paths that leave the manifest's folder are rejected
+- **TP-LOGO-02** SVG import strips scripts and external references and rasterizes once; manifest `icon` paths that leave the manifest's folder are rejected (absolute, `..`, `~`), and an icon is a .png, .jpg, .jpeg, .svg or .webp file
 - **TP-LOGO-03** Logo is drawn at 46% of the drop, above the glass; no logo → provider glyph → monogram fallback
 - **TP-LOGO-04** Status rings: working / needs-you / done / error each have a distinct shape cue, not only color; Reduce Motion shows a static progress arc
 - **TP-LOGO-05** Provider logos (ADR-015): each provider's logo comes from one fixed HTTPS URL on the provider's own site; redirects only to HTTPS on that provider's listed hosts; no key, cookie or user data is sent

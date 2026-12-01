@@ -195,7 +195,7 @@ per_run_usd   = 0.50
 monthly_usd   = 20.00
 ```
 
-The manifest is parsed with a strict schema (unknown keys are an error) and fuzzed (see test plan). Importing a manifest from someone else always shows a permissions summary before it's added.
+The manifest is parsed with a strict schema (unknown keys are an error) and fuzzed (see test plan). Importing a manifest from someone else always shows a permissions summary before it's added. `corral_adapters::manifest` reads it (M5 item 5, TP-MAN-01, 05, 06): at most 64 KB; only the `native` adapter so far; exactly the one profile `[policy]` names, held to the global ceilings, with every folder inside `~/Corral`; provider tools only with a profile that allows them; MCP servers checked as the settings check them (`mcp::checked_launch`), pinned when added; an icon that's a picture inside the manifest's folder; caps from just above $0 to $10,000. `Manifest::summary` lists what the agent could do against the defaults, or against the agent it would replace, and whether that's more.
 
 ## 5. Policy engine and checkpoints (ADR-003)
 

@@ -20,6 +20,7 @@ pub mod chatgpt;
 pub mod fake;
 pub mod linked;
 pub mod logos;
+pub mod manifest;
 pub mod messages;
 pub mod responses;
 pub mod smoke;
