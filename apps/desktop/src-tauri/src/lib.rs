@@ -34,6 +34,7 @@ pub mod e2e;
 pub mod keys;
 pub mod linked;
 pub mod logos;
+pub mod mcp_servers;
 pub mod provider_tools;
 pub mod traces;
 
@@ -114,6 +115,37 @@ fn chatgpt_plan() -> Result<corral_adapters::chatgpt::ChatGptPlan, String> {
         std::sync::Arc::new(http),
         std::sync::Arc::new(corral_core::clock::SystemClock),
     ))
+}
+
+/// Each agent's MCP servers (M5 item 6): their lists in `<data>/mcp-servers`, their secrets read
+/// from the login Keychain at launch on macOS (from memory elsewhere: Corral only ships on macOS),
+/// and Corral's own environment, scrubbed, passed on.
+fn mcp_servers(data: &std::path::Path) -> mcp_servers::McpServers {
+    use std::sync::Arc;
+    #[cfg(all(target_os = "macos", not(feature = "e2e")))]
+    let secrets: Arc<dyn corral_secrets::McpSecrets> =
+        Arc::new(corral_secrets::KeychainStore::corral());
+    #[cfg(not(all(target_os = "macos", not(feature = "e2e"))))]
+    let secrets: Arc<dyn corral_secrets::McpSecrets> =
+        Arc::new(corral_secrets::MemoryMcpSecrets::default());
+    let lookup: corral_tools::mcp::SecretLookup =
+        Arc::new(move |item: &str| match secrets.get_mcp(item) {
+            Ok(Some(secret)) => Ok(secret.expose().to_owned()),
+            Ok(None) => Err(format!("there's no Keychain item for {item}")),
+            Err(e) => Err(e.to_string()),
+        });
+    let connector = corral_tools::mcp::ProcessConnector::new(lookup, std::env::vars().collect());
+    mcp_servers::McpServers::new(
+        corral_tools::mcp::Hub::new(Arc::new(connector)),
+        data.join("mcp-servers"),
+    )
+}
+
+/// Each MCP server runs in its own process group, so it would outlive Corral: kill them all.
+fn kill_mcp_servers(app: &AppHandle) {
+    if let Some(servers) = app.try_state::<std::sync::Arc<mcp_servers::McpServers>>() {
+        servers.hub().kill_all();
+    }
 }
 
 /// Builds and runs the app.
@@ -222,6 +254,9 @@ pub fn run() {
                 std::sync::Arc::new(chatgpt_signin::SystemBrowser),
             )));
 
+            // Each agent's MCP servers; the corral starts them for its agents.
+            app.manage(std::sync::Arc::new(mcp_servers(&data)));
+
             // Claude Code, if the user added its adapter (ADR-017, TP-ACP-16).
             let claude_code = claude_code::ClaudeCodeSetup::open(data.join("claude-code.json"));
             if let Some(problem) = claude_code.problem() {
@@ -258,7 +293,10 @@ pub fn run() {
                 if let Err(e) = native::stop() {
                     eprintln!("corral: couldn't hide the corral on exit: {e}");
                 }
+                kill_mcp_servers(app);
             }
+            #[cfg(not(all(target_os = "macos", feature = "native")))]
+            RunEvent::Exit => kill_mcp_servers(app),
             #[cfg(target_os = "macos")]
             RunEvent::Reopen {
                 has_visible_windows,

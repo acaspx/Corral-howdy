@@ -6,7 +6,8 @@
 //! "Signing and identity").
 
 use crate::{
-    PLAN_ACCOUNT, PLAN_ITEM, PlanCredentials, PlanStore, Provider, Secret, SecretError, SecretStore,
+    McpSecrets, PLAN_ACCOUNT, PLAN_ITEM, PlanCredentials, PlanStore, Provider, Secret, SecretError,
+    SecretStore, mcp_item_ok,
 };
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
@@ -99,6 +100,58 @@ impl PlanStore for KeychainStore {
 
     fn delete_plan(&self) -> Result<(), SecretError> {
         match delete_generic_password(&self.plan_service(), PLAN_ACCOUNT) {
+            Ok(()) => Ok(()),
+            Err(e) if e.code() == ITEM_NOT_FOUND => Ok(()),
+            Err(e) => Err(SecretError::Keychain(e.code())),
+        }
+    }
+}
+
+/// The account an MCP server's secret is stored under.
+const MCP_ACCOUNT: &str = "secret";
+
+impl KeychainStore {
+    fn mcp_service(&self, item: &str) -> String {
+        format!("{}.mcp.{item}", self.prefix)
+    }
+}
+
+/// MCP servers' secrets (TP-MCP-40): item `<prefix>.mcp.<item>`, account `secret`.
+impl McpSecrets for KeychainStore {
+    fn get_mcp(&self, item: &str) -> Result<Option<Secret>, SecretError> {
+        if !mcp_item_ok(item) {
+            return Err(SecretError::BadItem);
+        }
+        match get_generic_password(&self.mcp_service(item), MCP_ACCOUNT) {
+            Ok(bytes) => {
+                let bytes = Zeroizing::new(bytes);
+                let text = std::str::from_utf8(&bytes).map_err(|_| SecretError::Unreadable)?;
+                Secret::token(text)
+                    .map(Some)
+                    .map_err(|_| SecretError::Unreadable)
+            }
+            Err(e) if e.code() == ITEM_NOT_FOUND => Ok(None),
+            Err(e) => Err(SecretError::Keychain(e.code())),
+        }
+    }
+
+    fn set_mcp(&self, item: &str, secret: &Secret) -> Result<(), SecretError> {
+        if !mcp_item_ok(item) {
+            return Err(SecretError::BadItem);
+        }
+        set_generic_password(
+            &self.mcp_service(item),
+            MCP_ACCOUNT,
+            secret.expose().as_bytes(),
+        )
+        .map_err(|e| SecretError::Keychain(e.code()))
+    }
+
+    fn delete_mcp(&self, item: &str) -> Result<(), SecretError> {
+        if !mcp_item_ok(item) {
+            return Err(SecretError::BadItem);
+        }
+        match delete_generic_password(&self.mcp_service(item), MCP_ACCOUNT) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ITEM_NOT_FOUND => Ok(()),
             Err(e) => Err(SecretError::Keychain(e.code())),

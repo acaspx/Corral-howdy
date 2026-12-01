@@ -21,9 +21,11 @@ use zeroize::Zeroizing;
 
 #[cfg(target_os = "macos")]
 mod keychain;
+mod mcp;
 mod plan;
 #[cfg(target_os = "macos")]
 pub use keychain::KeychainStore;
+pub use mcp::{MAX_MCP_ITEM, McpSecrets, MemoryMcpSecrets, mcp_item_ok};
 pub use plan::{MemoryPlanStore, PLAN_ACCOUNT, PLAN_ITEM, PlanCredentials, PlanStore};
 
 /// A model provider with its own API key.
@@ -93,6 +95,9 @@ pub enum SecretError {
     /// Internal state was poisoned by a panic.
     #[error("the key store's state is poisoned")]
     Poisoned,
+    /// A Keychain item name that isn't 1 to 128 of letters, digits, `.`, `-` and `_`.
+    #[error("that isn't a Keychain item name Corral uses")]
+    BadItem,
 }
 
 /// An API key. See the crate docs for what it refuses to do.

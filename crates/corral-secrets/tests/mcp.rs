@@ -15,12 +15,21 @@ fn tp_mcp_40_a_secret_is_kept_under_its_item_and_removed() {
         .set_mcp("notes-mcp", &Secret::token(TOKEN).expect("token"))
         .expect("saved");
     assert_eq!(
-        store.get_mcp("notes-mcp").expect("read").expect("there").expose(),
+        store
+            .get_mcp("notes-mcp")
+            .expect("read")
+            .expect("there")
+            .expose(),
         TOKEN
     );
-    assert!(store.get_mcp("calendar").expect("read").is_none(), "each item is its own");
+    assert!(
+        store.get_mcp("calendar").expect("read").is_none(),
+        "each item is its own"
+    );
     store.delete_mcp("notes-mcp").expect("removed");
-    store.delete_mcp("notes-mcp").expect("removing what isn't there is fine");
+    store
+        .delete_mcp("notes-mcp")
+        .expect("removing what isn't there is fine");
     assert!(store.get_mcp("notes-mcp").expect("read").is_none());
 }
 
@@ -29,8 +38,16 @@ fn tp_mcp_40_item_names_are_plain() {
     let store = MemoryMcpSecrets::default();
     let token = Secret::token(TOKEN).expect("token");
     for bad in ["", "a b", "notes/mcp", "nötes", &"x".repeat(129)] {
-        assert_eq!(store.set_mcp(bad, &token), Err(SecretError::BadItem), "{bad:?}");
-        assert_eq!(store.get_mcp(bad).err(), Some(SecretError::BadItem), "{bad:?}");
+        assert_eq!(
+            store.set_mcp(bad, &token),
+            Err(SecretError::BadItem),
+            "{bad:?}"
+        );
+        assert_eq!(
+            store.get_mcp(bad).err(),
+            Some(SecretError::BadItem),
+            "{bad:?}"
+        );
     }
     assert!(store.set_mcp("notes.mcp_2-x", &token).is_ok());
 }

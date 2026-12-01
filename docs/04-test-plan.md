@@ -285,6 +285,12 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-34** The same list again starts nothing
 - **TP-MCP-35** A server whose secret can't be read from the Keychain doesn't start, and the problem names the variable
 - **TP-MCP-36** A server whose program changed since it was added doesn't start (T23)
+- **TP-MCP-37** On quit every server is killed at once (each runs in its own process group, so it would outlive Corral); no tools are left and every agent's version moves on
+- **TP-MCP-40** An MCP secret lives only in its own Keychain item (`corral.mcp.<item>`, account `secret`), named in the server list as `keychain:<item>`: plain item names (1 to 128 of letters, digits, `.`, `-`, `_`), values bounded like tokens, never printed (`crates/corral-secrets/tests/mcp.rs`)
+- **TP-MCP-41** In the app, an agent's list is `<app data>/mcp-servers/<agent>.toml`; no file is no servers; a list that can't be used says why, naming the file and never its secrets (`apps/desktop/src-tauri/tests/mcp_servers.rs`)
+- **TP-MCP-42** Starting an agent runs its servers in its folder and moves its version on, so it's built again with their tools; the app starts Grok's, Claude's and GPT's at launch, in the background
+- **TP-MCP-43** A list that can't be used gives the agent no servers (the ones it had stop) and its tools say why (fail closed)
+- **TP-MCP-44** An agent's file tools gain its servers' tools, each decided as `mcp.call`
 - **TP-MAN-01** Unknown keys rejected
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)

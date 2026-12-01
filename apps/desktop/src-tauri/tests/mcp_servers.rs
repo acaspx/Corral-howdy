@@ -50,7 +50,11 @@ struct Fakes {
 }
 
 impl Connector for Fakes {
-    fn start(&self, config: &ServerConfig, cwd: &Path) -> BoxFuture<'static, Result<Connected, String>> {
+    fn start(
+        &self,
+        config: &ServerConfig,
+        cwd: &Path,
+    ) -> BoxFuture<'static, Result<Connected, String>> {
         self.started
             .lock()
             .expect("started")
@@ -64,7 +68,9 @@ impl Connector for Fakes {
                 let mut lines = BufReader::new(sr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     let message: Value = serde_json::from_str(&line).expect("json");
-                    let Some(id) = message.get("id") else { continue };
+                    let Some(id) = message.get("id") else {
+                        continue;
+                    };
                     let result = match message["method"].as_str() {
                         Some("initialize") => json!({"protocolVersion": "2025-06-18",
                             "capabilities": {}, "serverInfo": {"name": "fake", "version": "1"}}),
@@ -73,12 +79,20 @@ impl Connector for Fakes {
                         _ => json!({}),
                     };
                     let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
-                    sw.write_all(format!("{reply}\n").as_bytes()).await.expect("write");
+                    sw.write_all(format!("{reply}\n").as_bytes())
+                        .await
+                        .expect("write");
                 }
             });
-            let (client, _) = McpClient::connect(&name, r, w).await.map_err(|e| e.to_string())?;
+            let (client, _) = McpClient::connect(&name, r, w)
+                .await
+                .map_err(|e| e.to_string())?;
             let tools = client.tools().await.map_err(|e| e.to_string())?;
-            Ok(Connected { client: Arc::new(client), tools, process: None })
+            Ok(Connected {
+                client: Arc::new(client),
+                tools,
+                process: None,
+            })
         })
     }
 }
@@ -104,7 +118,10 @@ fn notes() -> String {
 fn offered(servers: &McpServers, agent: &AgentId) -> (Vec<String>, Vec<String>) {
     let mut gateway = ToolGateway::new();
     let said = servers.offer(agent, &mut gateway, &Policy::new(Profile::default()));
-    (gateway.offered().into_iter().map(|t| t.wire_name).collect(), said)
+    (
+        gateway.offered().into_iter().map(|t| t.wire_name).collect(),
+        said,
+    )
 }
 
 #[test]
@@ -112,7 +129,10 @@ fn tp_mcp_41_an_agent_s_list_is_its_own_file_and_no_file_is_no_servers() {
     let scratch = Scratch::new();
     let (servers, _) = servers(&scratch);
     let grok = AgentId::from("grok");
-    assert_eq!(servers.path(&grok).expect("path"), scratch.0.join("mcp-servers").join("grok.toml"));
+    assert_eq!(
+        servers.path(&grok).expect("path"),
+        scratch.0.join("mcp-servers").join("grok.toml")
+    );
     assert_eq!(servers.load(&grok).expect("no file"), Vec::new());
     write(&scratch, "grok", &notes());
     assert_eq!(servers.load(&grok).expect("loads")[0].name, "notes");
@@ -130,7 +150,10 @@ fn tp_mcp_41_a_list_that_can_t_be_used_says_why_without_its_secrets() {
     write(
         &scratch,
         "grok",
-        &format!("{}secrets = {{ NOTES_TOKEN = \"made-up-notes-token\" }}\n", notes()), // gitleaks:allow
+        &format!(
+            "{}secrets = {{ NOTES_TOKEN = \"made-up-notes-token\" }}\n",
+            notes()
+        ), // gitleaks:allow
     );
     let why = servers.load(&grok).expect_err("a literal secret");
     assert!(why.contains("grok.toml"), "{why}");
@@ -146,8 +169,14 @@ async fn tp_mcp_42_starting_an_agent_runs_its_servers_in_its_folder() {
     let folder = scratch.0.join("Grok");
     let before = servers.version(&grok);
     servers.start(&grok, &folder).await;
-    assert!(servers.version(&grok) > before, "so Grok is built again with the tools");
-    assert_eq!(*fakes.started.lock().expect("started"), [("notes".to_owned(), folder)]);
+    assert!(
+        servers.version(&grok) > before,
+        "so Grok is built again with the tools"
+    );
+    assert_eq!(
+        *fakes.started.lock().expect("started"),
+        [("notes".to_owned(), folder)]
+    );
     assert_eq!(offered(&servers, &grok).0, ["mcp_notes_search"]);
 }
 
@@ -181,6 +210,14 @@ async fn tp_mcp_44_an_agent_s_file_tools_gain_its_servers_tools() {
     )
     .expect("tools");
     assert!(said.is_empty(), "{said:?}");
-    let names: Vec<String> = setup.gateway.offered().into_iter().map(|t| t.wire_name).collect();
-    assert_eq!(names, ["fs_delete", "fs_read", "fs_write", "mcp_notes_search"]);
+    let names: Vec<String> = setup
+        .gateway
+        .offered()
+        .into_iter()
+        .map(|t| t.wire_name)
+        .collect();
+    assert_eq!(
+        names,
+        ["fs_delete", "fs_read", "fs_write", "mcp_notes_search"]
+    );
 }
