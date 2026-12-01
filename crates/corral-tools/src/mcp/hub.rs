@@ -5,8 +5,12 @@
 //! [`ProcessConnector`] starts real servers: the secrets read from the Keychain at launch, the
 //! program run only while its SHA-256 matches.
 
+use super::http::{Http, ReqwestHttp};
 use super::rpc::one_line;
-use super::{McpClient, McpCommand, McpProcess, McpTool, ServerConfig, ToolList, offer};
+use super::{
+    McpClient, McpCommand, McpList, McpProcess, McpTool, RemoteConfig, ServerConfig, ToolList,
+    offer,
+};
 use crate::{BoxFuture, ToolGateway};
 use corral_core::ids::AgentId;
 use corral_policy::Policy;
@@ -40,6 +44,17 @@ pub trait Connector: Send + Sync + 'static {
         config: &ServerConfig,
         cwd: &Path,
     ) -> BoxFuture<'static, Result<Connected, String>>;
+
+    /// Connects to `remote`'s server over streamable HTTP, or says why it couldn't. A connector
+    /// that can't reach the network says so.
+    fn start_remote(&self, remote: &RemoteConfig) -> BoxFuture<'static, Result<Connected, String>> {
+        let name = remote.name.clone();
+        Box::pin(async move {
+            Err(format!(
+                "{name} is remote, and this connector can't reach the network"
+            ))
+        })
+    }
 }
 
 struct Running {
@@ -62,6 +77,7 @@ pub struct ServerStatus {
 #[derive(Default)]
 struct AgentServers {
     configs: Vec<ServerConfig>,
+    remotes: Vec<RemoteConfig>,
     cwd: PathBuf,
     running: Vec<Running>,
     processes: Vec<McpProcess>,
@@ -90,9 +106,27 @@ impl Hub {
         })
     }
 
-    /// Gives `agent` the servers in `configs`, run in `cwd`: the ones it had stop, and these
-    /// start. The same list in the same folder changes nothing.
+    /// Gives `agent` the servers on this Mac in `configs` and no remote ones: see
+    /// [`Hub::set_list`].
     pub async fn set(&self, agent: &AgentId, cwd: &Path, configs: Vec<ServerConfig>) {
+        self.set_list(
+            agent,
+            cwd,
+            McpList {
+                servers: configs,
+                remotes: Vec::new(),
+            },
+        )
+        .await;
+    }
+
+    /// Gives `agent` the servers in `list`, those on this Mac run in `cwd`: the ones it had
+    /// stop, and these start. The same list in the same folder changes nothing.
+    pub async fn set_list(&self, agent: &AgentId, cwd: &Path, list: McpList) {
+        let McpList {
+            servers: configs,
+            remotes,
+        } = list;
         let _one_at_a_time = self.changing.lock().await;
         let old = {
             let Ok(mut agents) = self.agents.lock() else {
@@ -100,7 +134,11 @@ impl Hub {
                 return;
             };
             let current = agents.entry(agent.clone()).or_default();
-            if current.version > 0 && current.configs == configs && current.cwd == cwd {
+            if current.version > 0
+                && current.configs == configs
+                && current.remotes == remotes
+                && current.cwd == cwd
+            {
                 return;
             }
             current.running.clear();
@@ -115,9 +153,14 @@ impl Hub {
                 let start = self.connector.start(config, cwd);
                 (config.name.clone(), tokio::spawn(start))
             })
+            .chain(remotes.iter().map(|remote| {
+                let start = self.connector.start_remote(remote);
+                (remote.name.clone(), tokio::spawn(start))
+            }))
             .collect();
         let mut next = AgentServers {
             configs,
+            remotes,
             cwd: cwd.to_path_buf(),
             ..AgentServers::default()
         };
@@ -259,13 +302,27 @@ fn said_problems(problems: &[(String, String)]) -> Vec<String> {
 pub struct ProcessConnector {
     lookup: SecretLookup,
     parent: Vec<(String, String)>,
+    /// How remote servers are reached: HTTPS unless a test gives another.
+    http: Option<Arc<dyn Http>>,
 }
 
 impl ProcessConnector {
     /// A connector reading secrets through `lookup`, passing on [`super::PASSED_ON`] from
     /// `parent`.
     pub fn new(lookup: SecretLookup, parent: Vec<(String, String)>) -> Self {
-        Self { lookup, parent }
+        Self {
+            lookup,
+            parent,
+            http: None,
+        }
+    }
+
+    /// The same, reaching remote servers through `http`.
+    pub fn with_http(self, http: Arc<dyn Http>) -> Self {
+        Self {
+            http: Some(http),
+            ..self
+        }
     }
 }
 
@@ -318,6 +375,38 @@ impl Connector for ProcessConnector {
                     })
                 }
             }
+        })
+    }
+
+    fn start_remote(&self, remote: &RemoteConfig) -> BoxFuture<'static, Result<Connected, String>> {
+        let token = match &remote.token {
+            None => None,
+            Some(item) => match (self.lookup)(item) {
+                Ok(token) => Some(token),
+                Err(why) => {
+                    let why = format!("its token couldn't be read from the Keychain: {why}");
+                    return Box::pin(async move { Err(why) });
+                }
+            },
+        };
+        let http = match &self.http {
+            Some(http) => Ok(Arc::clone(http)),
+            None => ReqwestHttp::new()
+                .map(|http| Arc::new(http) as Arc<dyn Http>)
+                .map_err(|e| format!("no HTTPS client: {e}")),
+        };
+        let (name, url) = (remote.name.clone(), remote.url.clone());
+        Box::pin(async move {
+            let http = http?;
+            let (client, _) = McpClient::connect_http(&name, http, &url, token)
+                .await
+                .map_err(|e| e.to_string())?;
+            let tools = client.tools().await.map_err(|e| e.to_string())?;
+            Ok(Connected {
+                client: Arc::new(client),
+                tools,
+                process: None,
+            })
         })
     }
 }

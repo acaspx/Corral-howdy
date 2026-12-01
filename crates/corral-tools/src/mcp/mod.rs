@@ -17,6 +17,7 @@
 
 mod client;
 mod config;
+mod http;
 mod hub;
 mod offer;
 mod process;
@@ -24,9 +25,10 @@ mod rpc;
 
 pub use client::{McpClient, McpOutput, McpTool, ServerInfo, ToolList};
 pub use config::{
-    MAX_ARGS, MAX_SECRETS, MAX_SERVERS, McpConfigError, ServerConfig, servers_from_toml,
-    servers_to_toml,
+    MAX_ARGS, MAX_SECRETS, MAX_SERVERS, McpConfigError, McpList, RemoteConfig, ServerConfig,
+    list_from_toml, list_to_toml, servers_from_toml, servers_to_toml,
 };
+pub use http::{Http, HttpReply, ReqwestHttp};
 pub use hub::{Connected, Connector, Hub, ProcessConnector, SecretLookup, ServerStatus};
 pub use offer::{McpCallTool, offer};
 pub use process::{McpCommand, McpProcess, PASSED_ON, STDERR_KEPT, scrubbed_env, sha256_file};
@@ -82,6 +84,9 @@ pub enum McpError {
     /// Reading or writing its pipes failed.
     #[error("talking to the MCP server failed: {0}")]
     Io(String),
+    /// The server refused Corral's token (HTTP 401 or 403). Its words aren't repeated.
+    #[error("the MCP server refused the token Corral sent (HTTP {0})")]
+    Unauthorized(u16),
     /// A server or tool name Corral can't use.
     #[error("{0:?} isn't an MCP name Corral can use")]
     BadName(String),

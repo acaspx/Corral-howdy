@@ -4,6 +4,7 @@
 //! Corral offers the server no capabilities.
 
 use super::{MAX_LINE, McpError};
+use crate::BoxFuture;
 use corral_core::agent_text::AgentText;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -22,6 +23,35 @@ struct Pending {
     waiting: HashMap<u64, Waiting>,
     /// Why the connection ended, once it has.
     ended: Option<McpError>,
+}
+
+/// How the client sends a server messages: newline-delimited over stdio ([`Rpc`]), or a POST
+/// each over streamable HTTP (`super::http::HttpChannel`).
+pub(super) trait Channel: Send + Sync {
+    /// Sends a request and waits up to `timeout` for its answer.
+    fn request<'a>(
+        &'a self,
+        method: &'a str,
+        params: Value,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Value, McpError>>;
+    /// Sends a notification.
+    fn notify<'a>(&'a self, method: &'a str, params: Value) -> BoxFuture<'a, Result<(), McpError>>;
+}
+
+impl Channel for Rpc {
+    fn request<'a>(
+        &'a self,
+        method: &'a str,
+        params: Value,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Value, McpError>> {
+        Box::pin(Rpc::request(self, method, params, timeout))
+    }
+
+    fn notify<'a>(&'a self, method: &'a str, params: Value) -> BoxFuture<'a, Result<(), McpError>> {
+        Box::pin(Rpc::notify(self, method, params))
+    }
 }
 
 /// One JSON-RPC connection to a server.
@@ -227,6 +257,23 @@ fn dispatch(
         }
         (None, None) => Err(McpError::Protocol(
             "a message with neither a method nor an id".into(),
+        )),
+    }
+}
+
+/// The answer in a response message: its result, or the server's error, cleaned.
+pub(super) fn answer_of(fields: &serde_json::Map<String, Value>) -> Result<Value, McpError> {
+    match (fields.get("result"), fields.get("error")) {
+        (_, Some(error)) => Err(McpError::Server {
+            code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
+            message: one_line(
+                error.get("message").and_then(Value::as_str).unwrap_or(""),
+                280,
+            ),
+        }),
+        (Some(result), None) => Ok(result.clone()),
+        (None, None) => Err(McpError::Protocol(
+            "a response with no result or error".into(),
         )),
     }
 }
