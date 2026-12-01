@@ -311,6 +311,12 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-67** Adding a remote server ("Remote" in the add form's "Where it runs") sends its name, address and token (a password field; empty sends none); after it's added the window forgets the token
 - **TP-MCP-68** A refused remote add says why and keeps the form
 - **TP-MCP-69** A remote server that didn't connect says why and can be removed, not approved
+- **TP-MCP-80** Signing in to a remote server (ADR-019; `crates/corral-tools/tests/mcp_oauth_discovery.rs`): the `Bearer` challenge in a 401's `WWW-Authenticate` is read (its `resource_metadata`, `scope` and `error`; quoted strings, other schemes and any case handled); a header over 8 KiB isn't read
+- **TP-MCP-81** The Protected Resource Metadata is fetched from the challenge's address when there is one (HTTPS only), else from `/.well-known/oauth-protected-resource` with the server's path inserted, then at the root
+- **TP-MCP-82** The metadata's `resource` must cover the server's address (same scheme, host and port; its path or a whole-segment start of it); it must name an authorization server, over HTTPS
+- **TP-MCP-83** An authorization server's metadata is looked up at the RFC 8414 and OpenID Connect addresses in the spec's order (with and without a path in the issuer), used only when its `issuer` is exactly the one listed, else not at all; the next listed authorization server is tried when one can't be found
+- **TP-MCP-84** No PKCE `S256` in the metadata means no sign-in; its endpoints must be HTTPS; plain HTTP only when the MCP server is on this Mac
+- **TP-MCP-85** The scopes asked for are the challenge's, else the resource metadata's `scopes_supported`; the server's metadata-document, `iss` and registration support are kept; a document that isn't a JSON object or is over 64 KiB is refused, and no error quotes what a server sent
 - **TP-MCP-70** Remote servers (`crates/corral-tools/tests/mcp_http.rs`) are saved beside local ones in the agent's list, names unique across both; an address is HTTPS, or plain HTTP only to this Mac, with no user, password or fragment; a token is a `keychain:<item>` reference, and a literal token is refused without being repeated
 - **TP-MCP-71** The handshake over streamable HTTP sends the token as a bearer token, keeps the session ID the server gives (visible ASCII, bounded) and sends it, with the protocol version, on every later message
 - **TP-MCP-72** An answer sent as an event stream is read; other messages in the stream change nothing

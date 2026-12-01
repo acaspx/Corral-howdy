@@ -277,3 +277,28 @@ impl Http for ReqwestHttp {
         })
     }
 }
+
+impl super::oauth::Fetch for ReqwestHttp {
+    fn get(&self, url: &str) -> BoxFuture<'static, Result<super::oauth::Fetched, String>> {
+        let request = self.client.get(url).header("Accept", "application/json");
+        Box::pin(async move {
+            let mut response = request
+                .send()
+                .await
+                .map_err(|e| e.without_url().to_string())?;
+            let status = response.status().as_u16();
+            let mut body = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|e| e.without_url().to_string())?
+            {
+                body.extend_from_slice(&chunk);
+                if body.len() > super::oauth::MAX_METADATA {
+                    break;
+                }
+            }
+            Ok(super::oauth::Fetched { status, body })
+        })
+    }
+}
