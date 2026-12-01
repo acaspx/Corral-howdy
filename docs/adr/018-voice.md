@@ -46,6 +46,17 @@ phrase empty), while `SpeechTranscriber` scored 15.3% again. Push-to-talk is bac
 trying `DictationTranscriber`, now with the audio converted to the format the analyzer asks for,
 for comparison. M6's exit is still open.
 
+## Amendment 2026-11-30 (owner's choice): sound-alike names
+With converted audio, `DictationTranscriber` still heard nothing, so it's out. Instead the core
+places misheard names: in stop, pause, deny and a task, a word that sounds like exactly one
+agent's name names that agent (TP-VOICE-08). This replaces "a misheard name never acts" for
+those verbs. Approve still needs the name itself: deny only ever stops an action, approve lets
+one go ahead. A word that sounds like two agents, or like none closely enough, still makes the
+phrase dictation, and the bar's line always says who was stopped, paused, denied or sent to. The
+voice eval scores the words as the core took them (`voice::understood`). Replayed through the
+core, the last run scores 5.3%, just over the limit; the owner chose to leave M6's exit open
+rather than change the scoring or let approve take sound-alikes.
+
 ## Consequences
 - Nothing to download or update for speech; the language a user can speak is the system's.
 - Speech recognition is Apple's: Corral can't tune the model, and only the command phrase set's
