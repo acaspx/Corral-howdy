@@ -1,12 +1,14 @@
 //! The client side of an MCP session: the handshake, the tools a server offers, and calls.
 
-use super::rpc::{Rpc, one_line};
+use super::http::{Http, HttpChannel};
+use super::rpc::{Channel, Rpc, one_line};
 use super::{
     DEFAULT_TIMEOUT, MAX_DESCRIPTION, MAX_OUTPUT, MAX_PAGES, MAX_SCHEMA, MAX_TOOLS, McpError,
     PROTOCOL_VERSION, SUPPORTED_VERSIONS,
 };
 use corral_core::agent_text::AgentText;
 use serde_json::{Map, Value, json};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -63,7 +65,7 @@ pub struct McpOutput {
 
 /// A session with one MCP server.
 pub struct McpClient {
-    rpc: Rpc,
+    rpc: Box<dyn Channel>,
     server: String,
     timeout: Duration,
 }
@@ -81,10 +83,28 @@ impl McpClient {
         R: AsyncRead + Send + Unpin + 'static,
         W: AsyncWrite + Send + Unpin + 'static,
     {
+        Self::handshake(server, Box::new(Rpc::start(read, write))).await
+    }
+
+    /// Connects to the server named `server` at `url` over streamable HTTP, sending `token` (if
+    /// any) as a bearer token to that address only (TP-MCP-71). The handshake is the same.
+    pub async fn connect_http(
+        server: &str,
+        http: Arc<dyn Http>,
+        url: &str,
+        token: Option<String>,
+    ) -> Result<(Self, ServerInfo), McpError> {
+        Self::handshake(server, Box::new(HttpChannel::new(http, url, token))).await
+    }
+
+    async fn handshake(
+        server: &str,
+        rpc: Box<dyn Channel>,
+    ) -> Result<(Self, ServerInfo), McpError> {
         corral_policy::mcp_tool(server, "tool")
             .map_err(|_| McpError::BadName(one_line(server, MAX_LABEL)))?;
         let client = Self {
-            rpc: Rpc::start(read, write),
+            rpc,
             server: server.to_owned(),
             timeout: DEFAULT_TIMEOUT,
         };

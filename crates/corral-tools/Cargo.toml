@@ -16,6 +16,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 # An agent's MCP servers are saved as TOML, like its policy profile.
 toml = "1"
+# Remote MCP servers over streamable HTTP: HTTPS through the system's TLS (Security.framework on
+# macOS), as the provider clients do; addresses checked with `url`.
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2"] }
+url = "2"
 # Checkpoints wait for an answer, a timeout or Stop; MCP servers run as child processes and talk
 # newline-delimited JSON-RPC over their pipes.
 tokio = { version = "1", features = ["sync", "time", "macros", "rt", "io-util", "process"] }
@@ -28,7 +32,7 @@ cap-std = "4"
 unicode-normalization = "0.1"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt", "macros", "io-util", "time"] }
+tokio = { version = "1", features = ["rt", "macros", "io-util", "time", "test-util"] }
 
 [lints]
 workspace = true

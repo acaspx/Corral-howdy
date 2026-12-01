@@ -304,6 +304,15 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-63** Adding a server sends its name, program, arguments (one a line, blanks dropped) and secrets (values in password fields); after it's added the window forgets the values; a refused add says why and keeps the form
 - **TP-MCP-64** A server that didn't start says why and can be approved again or removed
 - **TP-MCP-65** A list that can't be used says why, per agent, and offers no add form
+- **TP-MCP-70** Remote servers (`crates/corral-tools/tests/mcp_http.rs`) are saved beside local ones in the agent's list, names unique across both; an address is HTTPS, or plain HTTP only to this Mac, with no user, password or fragment; a token is a `keychain:<item>` reference, and a literal token is refused without being repeated
+- **TP-MCP-71** The handshake over streamable HTTP sends the token as a bearer token, keeps the session ID the server gives (visible ASCII, bounded) and sends it, with the protocol version, on every later message
+- **TP-MCP-72** An answer sent as an event stream is read; other messages in the stream change nothing
+- **TP-MCP-73** A refused token (401, 403), a lost session (404), another status or a body that's too big is an error, and no error ever holds the token; redirects aren't followed
+- **TP-MCP-74** A tool call over HTTP works like one over stdio, output cleaned and capped the same way
+- **TP-MCP-75** An answer that never comes times out
+- **TP-MCP-76** A remote server's tools join the agent's like a local server's, through the hub
+- **TP-MCP-77** A remote server whose token can't be read from the Keychain doesn't start and nothing is sent; a connector that can't reach the network refuses remote servers
+- **TP-MCP-78** Adding or removing a local server in the settings (`apps/desktop/src-tauri/tests/mcp_settings.rs`) keeps the agent's remote servers, and a remote server's name is taken for a local one too
 - **TP-MAN-01** Unknown keys rejected
 - **TP-MAN-02** Import shows the permission diff; nothing is added until confirmed
 - **TP-MAN-03** Model ID validated against the provider's model list (cassette)

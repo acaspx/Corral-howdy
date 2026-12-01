@@ -18,7 +18,7 @@ use corral_core::ids::AgentId;
 use corral_policy::{Policy, Profile};
 use corral_secrets::{McpSecrets, MemoryMcpSecrets, Provider, Secret};
 use corral_tools::ToolGateway;
-use corral_tools::mcp::{Hub, ServerConfig, servers_from_toml, servers_to_toml, sha256_file};
+use corral_tools::mcp::{Hub, McpList, ServerConfig, list_from_toml, list_to_toml, sha256_file};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -76,32 +76,39 @@ impl McpServers {
         Ok(self.dir.join(format!("{id}.toml")))
     }
 
-    /// `agent`'s servers as saved: none without a file, or why the file can't be used.
+    /// `agent`'s servers on this Mac as saved: none without a file, or why the file can't be
+    /// used.
     pub fn load(&self, agent: &AgentId) -> Result<Vec<ServerConfig>, String> {
+        self.load_list(agent).map(|list| list.servers)
+    }
+
+    /// `agent`'s whole list as saved, remote servers included: empty without a file, or why the
+    /// file can't be used.
+    pub fn load_list(&self, agent: &AgentId) -> Result<McpList, String> {
         let path = self.path(agent)?;
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(McpList::default()),
             Err(e) => return Err(format!("couldn't read {}: {e}", path.display())),
         };
-        servers_from_toml(&text).map_err(|e| format!("{} can't be used: {e}", path.display()))
+        list_from_toml(&text).map_err(|e| format!("{} can't be used: {e}", path.display()))
     }
 
     /// Starts `agent`'s servers in `cwd` as its list says now: a list that can't be used gives
     /// it none, and says why from then on.
     pub async fn start(&self, agent: &AgentId, cwd: &Path) {
-        let configs = match self.load(agent) {
-            Ok(configs) => {
+        let list = match self.load_list(agent) {
+            Ok(list) => {
                 self.set_problem(agent, None);
-                configs
+                list
             }
             Err(why) => {
                 eprintln!("corral: {why}; {agent} has no MCP servers");
                 self.set_problem(agent, Some(why));
-                Vec::new()
+                McpList::default()
             }
         };
-        self.hub.set(agent, cwd, configs).await;
+        self.hub.set_list(agent, cwd, list).await;
     }
 
     /// Puts `agent`'s servers' tools on `gateway` under `policy`. Returns what's missing and why.
@@ -139,9 +146,11 @@ impl McpServers {
     ) -> Result<(), String> {
         let _one = self.editing.lock().await;
         let mut list = self
-            .load(agent)
+            .load_list(agent)
             .map_err(|why| format!("{why}. Fix or remove that file before adding a server."))?;
-        if list.iter().any(|server| server.name == form.name) {
+        let taken = list.servers.iter().any(|server| server.name == form.name)
+            || list.remotes.iter().any(|remote| remote.name == form.name);
+        if taken {
             return Err(format!("There's already a server called {:?}.", form.name));
         }
         let program = PathBuf::from(&form.program);
@@ -158,7 +167,7 @@ impl McpServers {
             references.insert(entry.var, item.clone());
             values.push((item, secret));
         }
-        list.push(ServerConfig {
+        list.servers.push(ServerConfig {
             name: form.name,
             program,
             sha256,
@@ -184,12 +193,13 @@ impl McpServers {
     /// Removes `name` from `agent`'s list, stops it and deletes its secrets.
     pub async fn remove(&self, agent: &AgentId, cwd: &Path, name: &str) -> Result<(), String> {
         let _one = self.editing.lock().await;
-        let mut list = self.load(agent)?;
+        let mut list = self.load_list(agent)?;
         let at = list
+            .servers
             .iter()
             .position(|server| server.name == name)
             .ok_or_else(|| format!("There's no server called {name:?}."))?;
-        let removed = list.remove(at);
+        let removed = list.servers.remove(at);
         self.save(agent, &checked_text(&list)?)?;
         self.forget(removed.secrets.values().map(String::as_str));
         self.start(agent, cwd).await;
@@ -200,8 +210,9 @@ impl McpServers {
     /// and starts the list again.
     pub async fn approve(&self, agent: &AgentId, cwd: &Path, name: &str) -> Result<(), String> {
         let _one = self.editing.lock().await;
-        let mut list = self.load(agent)?;
+        let mut list = self.load_list(agent)?;
         let server = list
+            .servers
             .iter_mut()
             .find(|server| server.name == name)
             .ok_or_else(|| format!("There's no server called {name:?}."))?;
@@ -308,9 +319,9 @@ impl McpServers {
 }
 
 /// `list` as TOML, once it reads back as the same list: every check the file gets on load.
-fn checked_text(list: &[ServerConfig]) -> Result<String, String> {
-    let text = servers_to_toml(list).map_err(|e| sentence(&e.to_string()))?;
-    servers_from_toml(&text).map_err(|e| sentence(&e.to_string()))?;
+fn checked_text(list: &McpList) -> Result<String, String> {
+    let text = list_to_toml(list).map_err(|e| sentence(&e.to_string()))?;
+    list_from_toml(&text).map_err(|e| sentence(&e.to_string()))?;
     Ok(text)
 }
 

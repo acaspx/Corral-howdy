@@ -77,6 +77,12 @@ pub enum McpConfigError {
     /// More than [`MAX_SECRETS`] secrets for one server.
     #[error("{0} has more than {MAX_SECRETS} secrets")]
     TooManySecrets(String),
+    /// A remote address that isn't HTTPS (or plain HTTP to this Mac), or holds a user, password
+    /// or fragment.
+    #[error(
+        "{0}'s address must be https:// (or http:// to this Mac), without a user, password or #"
+    )]
+    BadUrl(String),
     /// A server name twice.
     #[error("{0} is listed twice")]
     Duplicate(String),
@@ -88,12 +94,46 @@ pub enum McpConfigError {
     Write(String),
 }
 
+/// One MCP server reached over the network (streamable HTTP).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteConfig {
+    /// Its name in Corral: the `<server>` in `<server>/<tool>`.
+    pub name: String,
+    /// Its MCP endpoint: HTTPS, or plain HTTP to this Mac only.
+    pub url: String,
+    /// The Keychain item its bearer token is read from at start, if it takes one.
+    pub token: Option<String>,
+}
+
+/// An agent's whole list: servers on this Mac and servers over the network.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct McpList {
+    /// Servers run on this Mac, over stdio.
+    pub servers: Vec<ServerConfig>,
+    /// Servers reached over the network.
+    pub remotes: Vec<RemoteConfig>,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     servers: Vec<ServerFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    remotes: Vec<RemoteFile>,
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteFile {
+    name: String,
+    url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    token: Option<String>,
+}
+
+/// The longest remote address.
+const MAX_URL: usize = 2_048;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -107,43 +147,137 @@ struct ServerFile {
     secrets: BTreeMap<String, String>,
 }
 
-/// An agent's servers from their TOML, checked.
+/// An agent's servers on this Mac from their TOML, checked like the whole list.
 pub fn servers_from_toml(text: &str) -> Result<Vec<ServerConfig>, McpConfigError> {
-    let file: File =
-        toml::from_str(text).map_err(|e| McpConfigError::Parse(e.message().to_owned()))?;
-    if file.servers.len() > MAX_SERVERS {
-        return Err(McpConfigError::TooMany(file.servers.len()));
-    }
-    let mut servers: Vec<ServerConfig> = Vec::with_capacity(file.servers.len());
-    for raw in file.servers {
-        let server = checked(raw)?;
-        if servers.iter().any(|s| s.name == server.name) {
-            return Err(McpConfigError::Duplicate(server.name));
-        }
-        servers.push(server);
-    }
-    Ok(servers)
+    list_from_toml(text).map(|list| list.servers)
 }
 
-/// `servers` as TOML that [`servers_from_toml`] reads back the same.
-pub fn servers_to_toml(servers: &[ServerConfig]) -> Result<String, McpConfigError> {
+/// An agent's whole list from its TOML, checked: names unique across both kinds, at most
+/// [`MAX_SERVERS`] in all.
+pub fn list_from_toml(text: &str) -> Result<McpList, McpConfigError> {
+    let file: File =
+        toml::from_str(text).map_err(|e| McpConfigError::Parse(e.message().to_owned()))?;
+    let total = file.servers.len() + file.remotes.len();
+    if total > MAX_SERVERS {
+        return Err(McpConfigError::TooMany(total));
+    }
+    let mut list = McpList::default();
+    let mut names: Vec<String> = Vec::with_capacity(total);
+    for raw in file.servers {
+        let server = checked(raw)?;
+        if names.contains(&server.name) {
+            return Err(McpConfigError::Duplicate(server.name));
+        }
+        names.push(server.name.clone());
+        list.servers.push(server);
+    }
+    for raw in file.remotes {
+        let remote = checked_remote(raw)?;
+        if names.contains(&remote.name) {
+            return Err(McpConfigError::Duplicate(remote.name));
+        }
+        names.push(remote.name.clone());
+        list.remotes.push(remote);
+    }
+    Ok(list)
+}
+
+/// `list` as TOML that [`list_from_toml`] reads back the same.
+pub fn list_to_toml(list: &McpList) -> Result<String, McpConfigError> {
     let file = File {
-        servers: servers
+        servers: server_files(&list.servers),
+        remotes: list
+            .remotes
             .iter()
-            .map(|s| ServerFile {
-                name: s.name.clone(),
-                program: s.program.display().to_string(),
-                sha256: s.sha256.clone(),
-                args: s.args.clone(),
-                secrets: s
-                    .secrets
-                    .iter()
-                    .map(|(var, item)| (var.clone(), format!("{KEYCHAIN}{item}")))
-                    .collect(),
+            .map(|r| RemoteFile {
+                name: r.name.clone(),
+                url: r.url.clone(),
+                token: r.token.as_ref().map(|item| format!("{KEYCHAIN}{item}")),
             })
             .collect(),
     };
     toml::to_string(&file).map_err(|e| McpConfigError::Write(e.to_string()))
+}
+
+/// `servers` alone as TOML: a list with no remote servers.
+pub fn servers_to_toml(servers: &[ServerConfig]) -> Result<String, McpConfigError> {
+    let file = File {
+        servers: server_files(servers),
+        remotes: Vec::new(),
+    };
+    toml::to_string(&file).map_err(|e| McpConfigError::Write(e.to_string()))
+}
+
+fn server_files(servers: &[ServerConfig]) -> Vec<ServerFile> {
+    servers
+        .iter()
+        .map(|s| ServerFile {
+            name: s.name.clone(),
+            program: s.program.display().to_string(),
+            sha256: s.sha256.clone(),
+            args: s.args.clone(),
+            secrets: s
+                .secrets
+                .iter()
+                .map(|(var, item)| (var.clone(), format!("{KEYCHAIN}{item}")))
+                .collect(),
+        })
+        .collect()
+}
+
+/// A remote server, checked: a usable name; an HTTPS address, or plain HTTP to this Mac, with
+/// no user, password or fragment; a token that names a Keychain item.
+fn checked_remote(raw: RemoteFile) -> Result<RemoteConfig, McpConfigError> {
+    let name = raw.name;
+    if corral_policy::mcp_tool(&name, "tool").is_err() {
+        return Err(McpConfigError::BadName(name));
+    }
+    if !url_ok(&raw.url) {
+        return Err(McpConfigError::BadUrl(name));
+    }
+    let token = match raw.token {
+        None => None,
+        Some(reference) => {
+            let Some(item) = reference.strip_prefix(KEYCHAIN) else {
+                return Err(McpConfigError::LiteralSecret(format!("{name}'s token")));
+            };
+            if !item_ok(item) {
+                return Err(McpConfigError::BadSecretRef(format!("{name}'s token")));
+            }
+            Some(item.to_owned())
+        }
+    };
+    Ok(RemoteConfig {
+        name,
+        url: raw.url,
+        token,
+    })
+}
+
+/// Whether `raw` is an address a remote server can have.
+fn url_ok(raw: &str) -> bool {
+    if raw.len() > MAX_URL {
+        return false;
+    }
+    let Ok(url) = url::Url::parse(raw) else {
+        return false;
+    };
+    let loopback = match url.host() {
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => return false,
+    };
+    let scheme_ok = url.scheme() == "https" || (url.scheme() == "http" && loopback);
+    scheme_ok && url.username().is_empty() && url.password().is_none() && url.fragment().is_none()
+}
+
+fn item_ok(item: &str) -> bool {
+    !item.is_empty()
+        && item.len() <= MAX_ITEM
+        && item
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
 }
 
 fn checked(raw: ServerFile) -> Result<ServerConfig, McpConfigError> {
@@ -191,12 +325,7 @@ fn checked(raw: ServerFile) -> Result<ServerConfig, McpConfigError> {
         let Some(item) = reference.strip_prefix(KEYCHAIN) else {
             return Err(McpConfigError::LiteralSecret(var));
         };
-        let item_ok = !item.is_empty()
-            && item.len() <= MAX_ITEM
-            && item
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
-        if !item_ok {
+        if !item_ok(item) {
             return Err(McpConfigError::BadSecretRef(var));
         }
         secrets.insert(var, item.to_owned());
