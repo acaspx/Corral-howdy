@@ -588,3 +588,82 @@ fn class_name(class: ActionClass) -> &'static str {
 fn dollars(micro: u64) -> String {
     format!("${}.{:02}", micro / 1_000_000, (micro % 1_000_000) / 10_000)
 }
+
+/// FZ-01's body (the fuzz target in `crates/corral-adapters/fuzz` and the stable
+/// `tests/manifest_fuzz.rs`): reads `text` as a manifest and checks every promise the reader
+/// makes, panicking when one breaks. Returns whether `text` was accepted.
+///
+/// For any text: reading doesn't panic and an error is short. For an accepted manifest: every
+/// class under its ceiling and every MCP tool under `mcp.call`'s; folders inside `~/Corral`;
+/// the icon a plain relative path; programs absolute and secrets Keychain item names; caps in
+/// order; persona within bounds; the same text read again the same; and its summary against
+/// itself all unchanged.
+#[cfg(feature = "test-support")]
+pub fn check_any(text: &str) -> bool {
+    let manifest = match Manifest::from_toml(text) {
+        Ok(manifest) => manifest,
+        Err(e) => {
+            let said = e.to_string();
+            assert!(
+                !said.is_empty() && said.len() <= 2_000,
+                "error text: {said:?}"
+            );
+            return false;
+        }
+    };
+    let ceilings = manifest.policy.ceilings();
+    for class in CLASSES {
+        assert!(
+            manifest.policy.effective(class).rule <= ceilings.ceiling(class),
+            "{class:?} above its ceiling"
+        );
+    }
+    let mcp_ceiling = ceilings.ceiling(ActionClass::McpCall);
+    for (tool, rule) in manifest.policy.profile().mcp_rules() {
+        assert!(rule <= mcp_ceiling, "{tool} above mcp.call's ceiling");
+    }
+    for root in &manifest.policy.profile().sandbox_roots {
+        assert!(in_corral(root), "folder {root:?}");
+        assert!(!root.split('/').any(|p| p == ".."), "folder {root:?}");
+    }
+    if let Some(icon) = &manifest.icon {
+        assert!(
+            icon.components().all(|c| matches!(c, Component::Normal(_))),
+            "icon {icon:?}"
+        );
+    }
+    for server in &manifest.mcp_servers {
+        assert!(server.program.is_absolute(), "program {:?}", server.program);
+        for item in server.secrets.values() {
+            assert!(
+                !item.starts_with("keychain:") && !item.is_empty(),
+                "secret item {item:?}"
+            );
+        }
+    }
+    if let (Some(run), Some(month)) = (manifest.per_run_micro_usd, manifest.monthly_micro_usd) {
+        assert!(run <= month, "caps {run} > {month}");
+    }
+    assert!(manifest.persona.chars().count() <= MAX_PERSONA, "persona");
+    assert!(
+        !manifest
+            .persona
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\t')),
+        "persona control characters"
+    );
+    match Manifest::from_toml(text) {
+        Ok(again) => assert!(again == manifest, "read twice, read differently"),
+        Err(e) => panic!("accepted, then refused: {e}"),
+    }
+    let summary = manifest.summary(Some(&manifest));
+    assert!(
+        summary.items.iter().all(|i| i.change == Change::Unchanged),
+        "itself not unchanged: {:?}",
+        summary.items
+    );
+    assert!(!summary.widens(), "wider than itself");
+    let fresh = manifest.summary(None);
+    assert!(!fresh.items.is_empty(), "an empty summary");
+    true
+}
