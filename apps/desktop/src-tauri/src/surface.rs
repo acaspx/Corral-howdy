@@ -29,7 +29,7 @@ use crate::agent_editor::AgentEditor;
 use crate::agent_names::AgentNames;
 use crate::agent_policies::PolicyEditor;
 use crate::agent_settings::{AgentSettings, messages_config, responses_config, seed_caps};
-use crate::agent_tools::{allowing_provider_tools, file_tools_under};
+use crate::agent_tools::{allowing_provider_tools, file_tools_with};
 use crate::bridge::{
     AuthOutcome, BridgeError, Intent, NotificationRequest, PromptBarSnapshot, RosterSnapshot,
     VoiceAnswer, VoiceOutcome,
@@ -43,6 +43,7 @@ use crate::keys::Keys;
 use crate::keys::connected;
 use crate::linked::LinkedStore;
 use crate::logos::{LogoStore, fetch_missing};
+use crate::mcp_servers::McpServers;
 use crate::native;
 use crate::prompt_bar_feed;
 use crate::provider_tools::ProviderTools;
@@ -616,9 +617,11 @@ fn provider_drivers(
     let keys = app.state::<Keys>().0.clone();
     let transport: Arc<dyn Transport> = Arc::new(transport);
     // Each agent is built again for its next run after its policy or its settings are saved
-    // (TP-PED-07, TP-AED-06).
+    // (TP-PED-07, TP-AED-06), or its MCP servers change (TP-MCP-42).
     let editor = app.state::<PolicyEditor>().inner().clone();
-    let grok = rebuilt_on_save(&editor, agent_editor, Provider::Xai, {
+    let servers = Arc::clone(app.state::<Arc<McpServers>>().inner());
+    start_mcp_servers(app, &servers);
+    let grok = rebuilt_on_save(&editor, agent_editor, &servers, Provider::Xai, {
         let (app, desk, transport, keys) = (
             app.clone(),
             Arc::clone(desk),
@@ -627,11 +630,11 @@ fn provider_drivers(
         );
         move || grok_agent(&app, &desk, transport.clone(), keys.clone())
     });
-    let claude = rebuilt_on_save(&editor, agent_editor, Provider::Anthropic, {
+    let claude = rebuilt_on_save(&editor, agent_editor, &servers, Provider::Anthropic, {
         let (app, desk, transport) = (app.clone(), Arc::clone(desk), transport.clone());
         move || claude_with_tools(&app, &desk, transport.clone(), keys.clone())
     });
-    let gpt = rebuilt_on_save(&editor, agent_editor, Provider::OpenAi, {
+    let gpt = rebuilt_on_save(&editor, agent_editor, &servers, Provider::OpenAi, {
         let (app, desk) = (app.clone(), Arc::clone(desk));
         let plan = Arc::clone(app.state::<Arc<ChatGptSignIn>>().plan());
         move || gpt_agent(&app, &desk, transport.clone(), Arc::clone(&plan))
@@ -675,17 +678,20 @@ fn added_cli(claude_code: &ClaudeCodeSetup) -> Vec<CliAgent> {
 fn rebuilt_on_save(
     editor: &PolicyEditor,
     agent_editor: &Arc<AgentEditor>,
+    servers: &Arc<McpServers>,
     provider: Provider,
     build: impl Fn() -> Arc<dyn RunDriver> + Send + Sync + 'static,
 ) -> Arc<dyn RunDriver> {
     let editor = editor.clone();
     let agent_editor = Arc::clone(agent_editor);
+    let servers = Arc::clone(servers);
     let agent = agent_for(provider).id;
     Arc::new(Rebuilt::new(
         Arc::new(move || {
             editor
                 .version(&agent)
                 .saturating_add(agent_editor.version(&agent))
+                .saturating_add(servers.version(&agent))
         }),
         Arc::new(build),
     ))
@@ -829,9 +835,29 @@ fn claude_agent(
     ))
 }
 
+/// Starts each provider agent's MCP servers in its folder, in the background: their tools join
+/// the agent's from the run after they're up (TP-MCP-42).
+fn start_mcp_servers(app: &AppHandle, servers: &Arc<McpServers>) {
+    let home = match app.path().home_dir() {
+        Ok(home) => home,
+        Err(e) => {
+            eprintln!("corral: no home folder, so no agent has MCP servers: {e}");
+            return;
+        }
+    };
+    let names = app.state::<AgentNames>();
+    for provider in [Provider::Xai, Provider::Anthropic, Provider::OpenAi] {
+        let agent = agent_for(provider).id;
+        let folder = names.folder(&home, &agent);
+        let servers = Arc::clone(servers);
+        tauri::async_runtime::spawn(async move { servers.start(&agent, &folder).await });
+    }
+}
+
 /// The file tools over `~/Corral/<agent name>` for `provider`'s agent, under its saved policy
-/// (TP-PED-06), with checkpoints on `desk`. A saved policy that can't be used means no tools:
-/// it fails closed rather than falling back to the defaults.
+/// (TP-PED-06), with checkpoints on `desk`, and its MCP servers' tools (TP-MCP-44). A saved
+/// policy that can't be used means no tools: it fails closed rather than falling back to the
+/// defaults.
 fn agent_file_tools(
     app: &AppHandle,
     desk: &Arc<CheckpointDesk>,
@@ -854,7 +880,14 @@ fn agent_file_tools(
         })?;
     // The folder follows the agent's name (TP-ANM-03).
     let folder = app.state::<AgentNames>().folder(&home, &agent.id);
-    file_tools_under(&folder, Arc::clone(desk), policy)
+    let servers = app.state::<Arc<McpServers>>();
+    let (tools, said) = file_tools_with(&folder, Arc::clone(desk), policy, |gateway, policy| {
+        servers.offer(&agent.id, gateway, policy)
+    })?;
+    for missing in said {
+        eprintln!("corral: {}'s MCP tools: {missing}", agent.name);
+    }
+    Ok(tools)
 }
 
 /// How far back launch reads spend: past the start of this month in any time zone.

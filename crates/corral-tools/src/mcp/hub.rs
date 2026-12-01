@@ -176,6 +176,24 @@ impl Hub {
         }
     }
 
+    /// Kills every server at once, without waiting (the app is quitting: a server runs in its own
+    /// process group, so it would outlive Corral otherwise). Every agent's version moves on.
+    pub fn kill_all(&self) {
+        let killed: Vec<McpProcess> = match self.agents.lock() {
+            Ok(mut agents) => agents
+                .values_mut()
+                .flat_map(|servers| {
+                    servers.running.clear();
+                    servers.version = self.versions.fetch_add(1, Ordering::Relaxed) + 1;
+                    std::mem::take(&mut servers.processes)
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        // Dropping a process kills its group.
+        drop(killed);
+    }
+
     /// Stops every server (the app is quitting).
     pub async fn stop_all(&self) {
         let processes: Vec<McpProcess> = match self.agents.lock() {

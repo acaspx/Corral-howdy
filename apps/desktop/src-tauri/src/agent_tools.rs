@@ -10,6 +10,8 @@
 //! - **One desk.** Checkpoints wait on the app's desk, where the card's answers go.
 //! - **Random IDs.** A checkpoint's ID is what makes an answer single use, so IDs come from the
 //!   operating system's random source (128 bits).
+//! - **MCP servers' tools** (TP-MCP-44): an agent's servers' tools join its file tools
+//!   ([`file_tools_with`]), each decided as `mcp.call` by its own rule.
 //! - **Provider-side tools** (TP-PROV-14): an agent the user gave one runs under its own policy
 //!   with one rule more, allowing `provider_tools`.
 //!   Whether a run gets the tool is the policy's decision (`corral_adapters::agent::allows`).
@@ -41,6 +43,17 @@ pub fn file_tools_under(
     desk: Arc<CheckpointDesk>,
     policy: Policy,
 ) -> Result<ToolSetup, String> {
+    file_tools_with(folder, desk, policy, |_, _| Vec::new()).map(|(setup, _)| setup)
+}
+
+/// The file tools as [`file_tools_under`] makes them, plus whatever `more` registers (an agent's
+/// MCP servers' tools, TP-MCP-44). Returns the tools and what `more` said was missing.
+pub fn file_tools_with(
+    folder: &Path,
+    desk: Arc<CheckpointDesk>,
+    policy: Policy,
+    more: impl FnOnce(&mut ToolGateway, &Policy) -> Vec<String>,
+) -> Result<(ToolSetup, Vec<String>), String> {
     std::fs::create_dir_all(folder)
         .map_err(|e| format!("couldn't make {}: {e}", folder.display()))?;
     let sandbox = Arc::new(
@@ -58,12 +71,16 @@ pub fn file_tools_under(
             .register(tool)
             .map_err(|e| format!("couldn't set up the file tools: {e}"))?;
     }
-    Ok(ToolSetup {
-        policy,
-        gateway: Arc::new(gateway),
-        desk,
-        ids: random_ids(),
-    })
+    let said = more(&mut gateway, &policy);
+    Ok((
+        ToolSetup {
+            policy,
+            gateway: Arc::new(gateway),
+            desk,
+            ids: random_ids(),
+        },
+        said,
+    ))
 }
 
 /// The tools an ACP agent's permission requests are decided as (`corral_adapters::acp::
