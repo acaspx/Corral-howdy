@@ -589,7 +589,7 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-SYNC-01..05** Server sees ciphertext only; keys never leave the device; two-device replay converges; definition conflicts surfaced
 
 ## 5. Fuzz targets
-- **FZ-01** `corral-agent.toml` parser
+- **FZ-01** `corral-agent.toml` parser (`crates/corral-adapters/fuzz`, target `manifest`; `manifest::check_any`): reading never panics and an error is short; an accepted manifest keeps every class and MCP tool under its ceiling, its folders in `~/Corral`, its icon a plain relative path, its programs absolute and secrets Keychain item names, its caps in order, its persona bounded and clean, reads the same twice, and its summary against itself is all unchanged. On stable in CI over the seeds and 20,000 deterministic mutations (`tests/manifest_fuzz.rs`); under libFuzzer on nightly per its README (first run 2026-12-01: 5.3 million inputs in 500 s, no crash)
 - **FZ-02** Path canonicalizer
 - **FZ-03** Policy matcher (domain globs, path globs)
 - **FZ-04** Event decoder (corrupt or truncated rows)

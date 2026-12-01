@@ -1,0 +1,24 @@
+# FZ-01: the corral-agent.toml reader under libFuzzer (M5 item 5). Its own workspace, so the
+# main one never builds it; it needs nightly Rust and cargo-fuzz. See README.md.
+[package]
+name = "corral-adapters-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+corral-adapters = { path = "..", features = ["test-support"] }
+
+[[bin]]
+name = "manifest"
+path = "fuzz_targets/manifest.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

@@ -1,0 +1,4 @@
+name = "Plain"
+adapter = "native"
+provider = "xai"
+model = "grok-4"

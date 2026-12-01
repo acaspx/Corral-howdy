@@ -1,0 +1,31 @@
+name        = "Scout"
+adapter     = "native"
+provider    = "anthropic"
+model       = "claude-sonnet-4-5"
+persona     = "You research topics and return cited summaries."
+icon        = "scout.png"
+provider_tools = ["web_search"]
+
+[[mcp_servers]]
+name    = "notes"
+command = "/usr/local/bin/notes-mcp"
+args    = ["--stdio"]
+secrets = { NOTES_TOKEN = "keychain:notes-mcp" }
+
+[policy]
+profile = "researcher"
+
+[profiles.researcher]
+sandbox_roots = ["~/Corral/Scout"]
+net_allow     = ["*.wikipedia.org", "arxiv.org"]
+rules = [
+  { class = "write.local",    decision = "allow" },
+  { class = "net.write",      decision = "deny"  },
+  { class = "provider_tools", decision = "allow" },
+]
+mcp_tools   = [{ tool = "notes/search", decision = "allow" }]
+mcp_trusted = ["notes"]
+
+[budget]
+per_run_usd = 0.50
+monthly_usd = 20.00
