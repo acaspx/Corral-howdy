@@ -407,7 +407,10 @@ pub fn said_answer(
 fn command(said: &str, agents: &[Addressee]) -> Option<(Spoken, Vec<Fix>)> {
     let (verb, rest) = said.split_once(char::is_whitespace)?;
     let mut fixes = Vec::new();
-    let mut verb = verb.to_lowercase();
+    // Apple's engine punctuates: "Pause, Claude." The verb is the word without it.
+    let mut verb = verb
+        .trim_end_matches([',', '.', ':', ';', '!', '?'])
+        .to_lowercase();
     if verb == "paws" {
         fixes.push(Fix {
             at: 0..4,

@@ -10,3 +10,7 @@ scores the words against the phrase. Run it on a real Mac: the engine reports it
 on a virtual machine, GitHub's hosted macOS runners included. A synthetic voice is a stand-in for
 people: it shows whether the engine hears Corral's command words and agent names, not how it
 copes with accents or a noisy room.
+
+`heard-2026-11-30.tsv` is what the engine heard for each phrase on a real Mac (one
+`phrase<TAB>heard` line each), kept so the core is tested against real transcripts: capitals,
+full stops, a comma after the verb, "grock" for Grok, "claw code" for Claude Code.
