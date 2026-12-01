@@ -622,3 +622,121 @@ var: string,
  * The secret.
  */
 value: string, };
+
+export type CustomAgentView = {
+/**
+ * Its ID, `custom-<name>`.
+ */
+agent: string,
+/**
+ * Its name.
+ */
+name: string,
+/**
+ * Who runs its model.
+ */
+provider: string,
+/**
+ * Its model.
+ */
+model: string,
+/**
+ * What it's told it is.
+ */
+persona: string,
+/**
+ * What it can do against the defaults, line by line.
+ */
+items: Array<PreviewItem>,
+/**
+ * The programs it launches, as pinned at its import.
+ */
+servers: Array<PreviewServer>,
+/**
+ * Whether it has an icon.
+ */
+hasIcon: boolean,
+/**
+ * Whether its provider's key is connected, so it's in the corral.
+ */
+keyConnected: boolean, };
+
+export type ManifestPreview = {
+/**
+ * Imports this preview, once.
+ */
+ticket: string,
+/**
+ * The agent's ID.
+ */
+agent: string,
+/**
+ * Its name.
+ */
+name: string,
+/**
+ * Who runs its model.
+ */
+provider: string,
+/**
+ * Its model.
+ */
+model: string,
+/**
+ * What it's told it is.
+ */
+persona: string,
+/**
+ * Whether it replaces an imported agent of the same name.
+ */
+replaces: boolean,
+/**
+ * Whether it lets the agent do anything more than before.
+ */
+widens: boolean,
+/**
+ * What it could do, line by line.
+ */
+items: Array<PreviewItem>,
+/**
+ * The programs it would launch.
+ */
+servers: Array<PreviewServer>,
+/**
+ * Whether its icon will be imported.
+ */
+hasIcon: boolean,
+/**
+ * The Keychain items its servers need that aren't there yet.
+ */
+missingSecrets: Array<string>,
+/**
+ * Anything else to know, in plain words.
+ */
+notes: Array<string>, };
+
+export type PreviewItem = {
+/**
+ * What it is, in plain words.
+ */
+text: string,
+/**
+ * How it compares with before.
+ */
+change: ChangeView, };
+
+export type PreviewServer = {
+/**
+ * Its name.
+ */
+name: string,
+/**
+ * Its program.
+ */
+program: string,
+/**
+ * The program's SHA-256 now, lowercase hex.
+ */
+sha256: string, };
+
+export type ChangeView = "added" | "wider" | "narrower" | "unchanged" | "removed";

@@ -4,6 +4,8 @@ import { chatgptApi as defaultPlanApi, type ChatGptApi } from "./chatgptApi";
 import { ClaudeCode } from "./ClaudeCode";
 import { claudeCodeApi as defaultClaudeCodeApi, type ClaudeCodeApi } from "./claudeCodeApi";
 import { CorralSettings } from "./CorralSettings";
+import { CustomAgents } from "./CustomAgents";
+import { customAgentsApi as defaultCustomApi, type CustomAgentsApi } from "./customAgentsApi";
 import { corralSettingsApi as defaultCorralApi, type CorralSettingsApi } from "./corralSettingsApi";
 import { KeyIntake } from "./KeyIntake";
 import { McpServers } from "./McpServers";
@@ -32,6 +34,7 @@ export function App({
   planApi = defaultPlanApi,
   claudeCodeApi = defaultClaudeCodeApi,
   mcpApi = defaultMcpApi,
+  customApi = defaultCustomApi,
 }: {
   keyApi?: KeyApi;
   toolsApi?: ProviderToolsApi;
@@ -42,6 +45,7 @@ export function App({
   planApi?: ChatGptApi;
   claudeCodeApi?: ClaudeCodeApi;
   mcpApi?: McpApi;
+  customApi?: CustomAgentsApi;
 }) {
   const [planChanges, setPlanChanges] = useState(0);
   return (
@@ -57,6 +61,7 @@ export function App({
       <ClaudeCode api={claudeCodeApi} />
       {/* After a sign-in or sign-out the agents load again, so GPT's models are the plan's. */}
       <AgentEditor key={planChanges} api={agentApi} toolsApi={toolsApi} />
+      <CustomAgents api={customApi} />
       <PolicyEditor api={policyApi} />
       <McpServers api={mcpApi} />
       <CorralSettings api={corralApi} />

@@ -18,7 +18,7 @@ use corral_adapters::catalog;
 use corral_adapters::logos::{LogoFormat, check_logo};
 use corral_adapters::manifest::{Change, MAX_MANIFEST, Manifest};
 use corral_core::agent_name::AgentName;
-use corral_secrets::McpSecrets;
+use corral_secrets::{McpSecrets, Provider};
 use corral_tools::mcp::{McpList, ServerConfig, list_from_toml, servers_to_toml, sha256_file};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -119,6 +119,30 @@ pub struct ManifestPreview {
     pub missing_secrets: Vec<String>,
     /// Anything else to know, in plain words.
     pub notes: Vec<String>,
+}
+
+/// An imported agent as the main window shows it: read-only, as its manifest says (TP-MAN-08).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomAgentView {
+    /// Its ID, `custom-<name>`.
+    pub agent: String,
+    /// Its name.
+    pub name: String,
+    /// Who runs its model.
+    pub provider: String,
+    /// Its model.
+    pub model: String,
+    /// What it's told it is.
+    pub persona: String,
+    /// What it can do against the defaults, line by line.
+    pub items: Vec<PreviewItem>,
+    /// The programs it launches, as pinned at its import.
+    pub servers: Vec<PreviewServer>,
+    /// Whether it has an icon.
+    pub has_icon: bool,
+    /// Whether its provider's key is connected, so it's in the corral.
+    pub key_connected: bool,
 }
 
 /// An imported agent.
@@ -358,6 +382,43 @@ impl AgentManifests {
             return Ok(None);
         }
         self.load(agent)
+    }
+
+    /// The imported agents as the main window shows them, with `connected` the providers whose
+    /// keys are connected. A manifest that can't be read is an error, never skipped.
+    pub fn views(&self, connected: &[Provider]) -> Result<Vec<CustomAgentView>, String> {
+        let mut views = Vec::new();
+        for agent in self.list()? {
+            let servers = self.servers(&agent)?;
+            let summary = agent.manifest.summary(None);
+            views.push(CustomAgentView {
+                name: agent.manifest.name.as_str().to_owned(),
+                provider: agent.manifest.provider.display_name().to_owned(),
+                model: agent.manifest.model.clone(),
+                persona: agent.manifest.persona.clone(),
+                items: summary
+                    .items
+                    .into_iter()
+                    .map(|item| PreviewItem {
+                        text: item.text,
+                        change: item.change.into(),
+                    })
+                    .collect(),
+                servers: servers
+                    .servers
+                    .iter()
+                    .map(|s| PreviewServer {
+                        name: s.name.clone(),
+                        program: s.program.display().to_string(),
+                        sha256: s.sha256.clone(),
+                    })
+                    .collect(),
+                has_icon: agent.icon().is_some(),
+                key_connected: connected.contains(&agent.manifest.provider),
+                agent: agent.agent,
+            });
+        }
+        Ok(views)
     }
 
     /// The MCP servers `agent`'s import pinned (T23).

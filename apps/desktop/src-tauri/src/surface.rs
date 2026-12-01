@@ -125,6 +125,9 @@ pub struct Corral {
     claude_code: Arc<ClaudeCodeSetup>,
     /// The imported agents (TP-CUS-06).
     manifests: Arc<AgentManifests>,
+    /// The supervisor, once the event store and the clients are ready: an import or a removal
+    /// sets the agent's caps on it (TP-CUS-08).
+    supervisor: Option<Supervisor>,
 }
 
 impl Corral {
@@ -333,6 +336,13 @@ impl Corral {
         let connected = connected(store, &self.plan);
         let linked = self.linked_settings();
         let custom = imported_agents(&self.manifests);
+        // An imported agent's caps are in place before it can take a task (TP-CUS-08).
+        if let Some(supervisor) = &self.supervisor {
+            for problem in apply_limits(supervisor, supervisor.ledger(), &custom) {
+                eprintln!("corral: {problem}");
+            }
+            self.feed.set_pausable(pausable(supervisor, &custom));
+        }
         let agents = corral_with_custom(
             &connected,
             &linked,
@@ -499,29 +509,16 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
     // Only the agents Corral runs take tasks; linked drops never do (ADR-005).
     let runnable = agents.runnable;
     let desk = Arc::new(CheckpointDesk::default());
-    let controls = match supervisor(app, &feed, clock, &desk) {
+    let (controls, supervisor) = match supervisor(app, &feed, clock, &desk) {
         Ok(supervisor) => {
             // Cards offer Pause only for agents whose driver stops at safe points (TP-PAUSE-01).
-            feed.set_pausable(
-                Provider::ALL
-                    .iter()
-                    .map(|provider| agent_for(*provider).id)
-                    .chain(
-                        custom
-                            .iter()
-                            .map(|agent| AgentId::from(agent.agent.as_str())),
-                    )
-                    .filter(|agent| supervisor.can_pause(agent)),
-            );
-            Some(Arc::new(CorralControls::new(
-                supervisor,
-                runnable,
-                id_source(),
-            )))
+            feed.set_pausable(pausable(&supervisor, &custom));
+            let controls = CorralControls::new(supervisor.clone(), runnable, id_source());
+            (Some(Arc::new(controls)), Some(supervisor))
         }
         Err(reason) => {
             eprintln!("corral: tasks are off: {reason}");
-            None
+            (None, None)
         }
     };
     let corral = Corral {
@@ -539,6 +536,7 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
         plan,
         claude_code,
         manifests,
+        supervisor,
     };
     // The slot is empty: this is its only writer, and `start` runs once.
     if corral_slot.set(corral.clone()).is_err() {
@@ -698,6 +696,20 @@ fn provider_drivers(
         }
     }
     Ok((drivers, custom))
+}
+
+/// The agents whose cards offer Pause: those whose driver stops at safe points (TP-PAUSE-01).
+fn pausable(supervisor: &Supervisor, custom: &[ImportedAgent]) -> Vec<AgentId> {
+    Provider::ALL
+        .iter()
+        .map(|provider| agent_for(*provider).id)
+        .chain(
+            custom
+                .iter()
+                .map(|agent| AgentId::from(agent.agent.as_str())),
+        )
+        .filter(|agent| supervisor.can_pause(agent))
+        .collect()
 }
 
 /// The imported agents, or none when their manifests can't be read (said once, here).

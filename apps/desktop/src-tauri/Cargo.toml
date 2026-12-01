@@ -30,6 +30,9 @@ base64 = "0.23"
 # A manifest is imported only if it's byte for byte the one previewed (TP-MAN-02).
 sha2 = "0.11"
 tauri = { version = "2", features = ["tray-icon"] }
+# The macOS Open panel for choosing an agent manifest, opened from Rust only: the window is granted
+# none of its commands, so it never picks a path itself (M5 item 5).
+tauri-plugin-dialog = "2"
 # `ts`: the trace viewer's types for the main window (TP-IPC-06).
 corral-core = { path = "../../../crates/corral-core", features = ["ts"] }
 # `ts`: the TypeScript declarations of the types the main window sees (TP-IPC-06).
