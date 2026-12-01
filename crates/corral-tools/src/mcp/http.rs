@@ -281,24 +281,78 @@ impl Http for ReqwestHttp {
 impl super::oauth::Fetch for ReqwestHttp {
     fn get(&self, url: &str) -> BoxFuture<'static, Result<super::oauth::Fetched, String>> {
         let request = self.client.get(url).header("Accept", "application/json");
+        Box::pin(read_capped(request))
+    }
+
+    fn post(
+        &self,
+        url: &str,
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> BoxFuture<'static, Result<super::oauth::Fetched, String>> {
+        let request = self
+            .client
+            .post(url)
+            .header("Content-Type", content_type)
+            .header("Accept", "application/json")
+            .body(body);
+        Box::pin(read_capped(request))
+    }
+
+    fn challenge(&self, url: &str) -> BoxFuture<'static, Result<Option<String>, String>> {
+        // An `initialize` without a token: a server that wants a sign-in answers 401.
+        let body = json!({
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": super::PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": "Corral", "version": env!("CARGO_PKG_VERSION")},
+            },
+        });
+        let request = self
+            .client
+            .post(url)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .body(body.to_string());
         Box::pin(async move {
-            let mut response = request
+            let response = request
                 .send()
                 .await
                 .map_err(|e| e.without_url().to_string())?;
-            let status = response.status().as_u16();
-            let mut body = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|e| e.without_url().to_string())?
-            {
-                body.extend_from_slice(&chunk);
-                if body.len() > super::oauth::MAX_METADATA {
-                    break;
-                }
+            if response.status().as_u16() != 401 {
+                return Ok(None);
             }
-            Ok(super::oauth::Fetched { status, body })
+            let header = response.headers().get("www-authenticate");
+            match header.map(|v| v.to_str()) {
+                None => Ok(None),
+                Some(Ok(v)) => Ok(Some(v.to_owned())),
+                Some(Err(_)) => Err("its WWW-Authenticate header isn't text".into()),
+            }
         })
     }
+}
+
+/// Sends `request` and reads its answer, at most [`super::oauth::MAX_METADATA`] bytes and one
+/// more.
+async fn read_capped(request: reqwest::RequestBuilder) -> Result<super::oauth::Fetched, String> {
+    let mut response = request
+        .send()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
+    let status = response.status().as_u16();
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| e.without_url().to_string())?
+    {
+        body.extend_from_slice(&chunk);
+        if body.len() > super::oauth::MAX_METADATA {
+            break;
+        }
+    }
+    Ok(super::oauth::Fetched { status, body })
 }
