@@ -1,11 +1,14 @@
 // CorralAppleSpeech.swift
 // Apple's on-device speech engine for push-to-talk (ADR-018): the microphone through
 // AVAudioEngine, converted to the format `SpeechAnalyzer` asks for, transcribed by
-// `DictationTranscriber`, told to expect Corral's command words and the corral's agent names
-// (`CorralSpeechVocabulary`, TP-VOICE-07). `SpeechTranscriber` ignores such words, and without
-// them it heard "Grok" as "grock" and "Claude" as "claw" in the first voice eval. Audio stays in
-// memory and is never written or sent; only the final words come out. The first time a language
-// is used, macOS may download its speech model; Corral asks the system to, and ships none itself.
+// `SpeechTranscriber`. Audio stays in memory and is never written or sent; only the final words
+// come out. The first time a language is used, macOS may download its speech model; Corral asks
+// the system to, and ships none itself.
+//
+// `SpeechTranscriber` can't be told which words to expect, so it ignores the corral's names
+// (`CorralSpeechVocabulary`). `DictationTranscriber` can, but in the second voice eval it heard
+// nothing at all (2026-11-30), so push-to-talk stays on `SpeechTranscriber` and the eval keeps
+// trying `DictationTranscriber`, with the words, for comparison.
 
 @preconcurrency import AVFoundation
 import Foundation
@@ -18,19 +21,12 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
     private var analyzer: SpeechAnalyzer?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var words: Task<String, any Error>?
-    /// The words to expect, from the next start on.
-    private var vocabulary = CorralSpeechVocabulary.strings(names: [])
-
     public init(locale: Locale = .current) {
         self.locale = locale
     }
 
-    public func use(vocabulary: [String]) {
-        self.vocabulary = vocabulary
-    }
-
-    /// Which of Apple's transcribers: push-to-talk uses `.dictation`; the voice eval also runs
-    /// `.speech` to compare.
+    /// Which of Apple's transcribers: push-to-talk uses `.speech`; the voice eval also tries
+    /// `.dictation` to compare.
     public enum Model: String, Sendable, CaseIterable {
         /// `DictationTranscriber`, which uses the words it's told to expect.
         case dictation
@@ -58,17 +54,20 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
 
     public func start() async throws {
         try await Self.allowMicrophone()
-        guard let language = await DictationTranscriber.supportedLocale(equivalentTo: locale) else {
+        guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
             throw CorralSpeechError.languageUnsupported(locale.identifier)
         }
-        let transcriber = Self.dictation(language)
+        let transcriber = SpeechTranscriber(
+            locale: language,
+            transcriptionOptions: [],
+            reportingOptions: [],
+            attributeOptions: [])
         try await Self.installModel(for: transcriber, in: language)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
         else {
             throw CorralSpeechError.noAudioFormat
         }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
-        try await analyzer.setContext(Self.context(vocabulary))
         try await analyzer.prepareToAnalyze(in: format)
         let (stream, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
         // The final results, joined, once the input ends.
@@ -136,10 +135,10 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
 
     // MARK: A file (the voice eval)
 
-    /// The words in an audio file, from the engine push-to-talk uses (`.dictation`, expecting
-    /// `vocabulary`) or, to compare, `.speech`. For the voice eval (`CorralVoiceEval`), which
-    /// speaks each command phrase into a file with `say`.
-    public static func transcribe(file url: URL, model: Model = .dictation,
+    /// The words in an audio file, from the engine push-to-talk uses (`.speech`) or, to compare,
+    /// `.dictation` expecting `vocabulary`. For the voice eval (`CorralVoiceEval`), which speaks
+    /// each command phrase into a file with `say`.
+    public static func transcribe(file url: URL, model: Model = .speech,
                                   vocabulary: [String] = CorralSpeechVocabulary.strings(names: []),
                                   locale: Locale = Locale(identifier: "en-US")) async throws -> String {
         switch model {
@@ -149,8 +148,16 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
             }
             let transcriber = dictation(language)
             try await installModel(for: transcriber, in: language)
+            // Given the file as it is, it heard nothing; here the audio is first converted to
+            // the format the analyzer asks for, as push-to-talk's microphone audio is.
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+            else {
+                throw CorralSpeechError.noAudioFormat
+            }
+            let audio = try converted(url, to: format)
             let analyzer = SpeechAnalyzer(modules: [transcriber])
             try await analyzer.setContext(context(vocabulary))
+            try await analyzer.prepareToAnalyze(in: format)
             let words = Task {
                 var text = ""
                 for try await result in transcriber.results where result.isFinal {
@@ -158,7 +165,15 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
                 }
                 return text
             }
-            return try await analyze(url, with: analyzer, words: words)
+            let (stream, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+            input.yield(AnalyzerInput(buffer: audio))
+            input.finish()
+            if let last = try await analyzer.analyzeSequence(stream) {
+                try await analyzer.finalizeAndFinish(through: last)
+            } else {
+                await analyzer.cancelAndFinishNow()
+            }
+            return try await words.value
         case .speech:
             guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
                 throw CorralSpeechError.languageUnsupported(locale.identifier)
@@ -188,6 +203,42 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
             await analyzer.cancelAndFinishNow()
         }
         return try await words.value
+    }
+
+    /// The whole file at `url`, converted to `format`.
+    nonisolated private static func converted(_ url: URL, to format: AVAudioFormat) throws -> AVAudioPCMBuffer {
+        let file = try AVAudioFile(forReading: url)
+        guard let whole = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                           frameCapacity: AVAudioFrameCount(file.length))
+        else {
+            throw CorralSpeechError.failed("couldn't read \(url.lastPathComponent)")
+        }
+        try file.read(into: whole)
+        if whole.format == format { return whole }
+        guard let converter = AVAudioConverter(from: whole.format, to: format) else {
+            throw CorralSpeechError.noAudioFormat
+        }
+        let ratio = format.sampleRate / whole.format.sampleRate
+        // Room for the whole file and what the converter holds back until the end.
+        let capacity = AVAudioFrameCount((Double(whole.frameLength) * ratio).rounded(.up)) + 4_096
+        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else {
+            throw CorralSpeechError.noAudioFormat
+        }
+        let given = Given()
+        var error: NSError?
+        let status = converter.convert(to: out, error: &error) { _, status in
+            if given.done {
+                status.pointee = .endOfStream
+                return nil
+            }
+            given.done = true
+            status.pointee = .haveData
+            return whole
+        }
+        if status == .error {
+            throw CorralSpeechError.failed(error?.localizedDescription ?? "couldn't convert \(url.lastPathComponent)")
+        }
+        return out
     }
 
     // MARK: The microphone
