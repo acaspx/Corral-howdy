@@ -41,6 +41,7 @@ const MAIN_WINDOW_PERMISSIONS: &[&str] = &[
     "allow-approve-mcp-server",
     "allow-set-mcp-tool-rule",
     "allow-set-mcp-trusted",
+    "allow-add-mcp-remote",
 ];
 
 fn main_window_capability() -> serde_json::Value {
