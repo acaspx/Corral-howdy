@@ -1,9 +1,11 @@
 // CorralAppleSpeech.swift
 // Apple's on-device speech engine for push-to-talk (ADR-018): the microphone through
 // AVAudioEngine, converted to the format `SpeechAnalyzer` asks for, transcribed by
-// `SpeechTranscriber`. Audio stays in memory and is never written or sent; only the final words
-// come out. The first time a language is used, macOS may download its speech model; Corral asks
-// the system to, and ships none itself.
+// `DictationTranscriber`, told to expect Corral's command words and the corral's agent names
+// (`CorralSpeechVocabulary`, TP-VOICE-07). `SpeechTranscriber` ignores such words, and without
+// them it heard "Grok" as "grock" and "Claude" as "claw" in the first voice eval. Audio stays in
+// memory and is never written or sent; only the final words come out. The first time a language
+// is used, macOS may download its speech model; Corral asks the system to, and ships none itself.
 
 @preconcurrency import AVFoundation
 import Foundation
@@ -16,27 +18,57 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
     private var analyzer: SpeechAnalyzer?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var words: Task<String, any Error>?
+    /// The words to expect, from the next start on.
+    private var vocabulary = CorralSpeechVocabulary.strings(names: [])
 
     public init(locale: Locale = .current) {
         self.locale = locale
     }
 
-    public func start() async throws {
-        try await Self.allowMicrophone()
-        guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
-            throw CorralSpeechError.languageUnsupported(locale.identifier)
-        }
-        let transcriber = SpeechTranscriber(
+    public func use(vocabulary: [String]) {
+        self.vocabulary = vocabulary
+    }
+
+    /// Which of Apple's transcribers: push-to-talk uses `.dictation`; the voice eval also runs
+    /// `.speech` to compare.
+    public enum Model: String, Sendable, CaseIterable {
+        /// `DictationTranscriber`, which uses the words it's told to expect.
+        case dictation
+        /// `SpeechTranscriber`, which ignores them.
+        case speech
+    }
+
+    /// A transcriber for push-to-talk's short commands in `language`.
+    public nonisolated static func dictation(_ language: Locale) -> DictationTranscriber {
+        let preset = DictationTranscriber.Preset.shortDictation
+        return DictationTranscriber(
             locale: language,
-            transcriptionOptions: [],
+            contentHints: preset.contentHints,
+            transcriptionOptions: preset.transcriptionOptions,
             reportingOptions: [],
             attributeOptions: [])
+    }
+
+    /// `vocabulary` as the analyzer's context.
+    nonisolated static func context(_ vocabulary: [String]) -> AnalysisContext {
+        let context = AnalysisContext()
+        context.contextualStrings = [AnalysisContext.ContextualStringsTag("corral"): vocabulary]
+        return context
+    }
+
+    public func start() async throws {
+        try await Self.allowMicrophone()
+        guard let language = await DictationTranscriber.supportedLocale(equivalentTo: locale) else {
+            throw CorralSpeechError.languageUnsupported(locale.identifier)
+        }
+        let transcriber = Self.dictation(language)
         try await Self.installModel(for: transcriber, in: language)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
         else {
             throw CorralSpeechError.noAudioFormat
         }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
+        try await analyzer.setContext(Self.context(vocabulary))
         try await analyzer.prepareToAnalyze(in: format)
         let (stream, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
         // The final results, joined, once the input ends.
@@ -89,7 +121,7 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
 
     /// Makes sure the system has the speech model for `language`, downloading it the first time.
     /// The language is reserved for Corral first: the system keeps models per app.
-    private static func installModel(for transcriber: SpeechTranscriber, in language: Locale) async throws {
+    static func installModel(for transcriber: any SpeechModule, in language: Locale) async throws {
         if await AssetInventory.status(forModules: [transcriber]) == .installed { return }
         if !(await AssetInventory.reservedLocales).contains(language) {
             // False when Corral already holds the most languages it may; the install below then
@@ -104,28 +136,52 @@ public final class CorralAppleSpeech: CorralSpeechEngine {
 
     // MARK: A file (the voice eval)
 
-    /// The words in an audio file, from the same engine push-to-talk uses. For the nightly voice
-    /// eval (`CorralVoiceEval`), which speaks each command phrase into a file with `say`.
-    public static func transcribe(file url: URL, locale: Locale = Locale(identifier: "en-US"))
-        async throws -> String {
-        guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
-            throw CorralSpeechError.languageUnsupported(locale.identifier)
-        }
-        let transcriber = SpeechTranscriber(
-            locale: language,
-            transcriptionOptions: [],
-            reportingOptions: [],
-            attributeOptions: [])
-        try await Self.installModel(for: transcriber, in: language)
-        let audio = try AVAudioFile(forReading: url)
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let words = Task {
-            var text = ""
-            for try await result in transcriber.results where result.isFinal {
-                text += String(result.text.characters)
+    /// The words in an audio file, from the engine push-to-talk uses (`.dictation`, expecting
+    /// `vocabulary`) or, to compare, `.speech`. For the voice eval (`CorralVoiceEval`), which
+    /// speaks each command phrase into a file with `say`.
+    public static func transcribe(file url: URL, model: Model = .dictation,
+                                  vocabulary: [String] = CorralSpeechVocabulary.strings(names: []),
+                                  locale: Locale = Locale(identifier: "en-US")) async throws -> String {
+        switch model {
+        case .dictation:
+            guard let language = await DictationTranscriber.supportedLocale(equivalentTo: locale) else {
+                throw CorralSpeechError.languageUnsupported(locale.identifier)
             }
-            return text
+            let transcriber = dictation(language)
+            try await installModel(for: transcriber, in: language)
+            let analyzer = SpeechAnalyzer(modules: [transcriber])
+            try await analyzer.setContext(context(vocabulary))
+            let words = Task {
+                var text = ""
+                for try await result in transcriber.results where result.isFinal {
+                    text += String(result.text.characters)
+                }
+                return text
+            }
+            return try await analyze(url, with: analyzer, words: words)
+        case .speech:
+            guard let language = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+                throw CorralSpeechError.languageUnsupported(locale.identifier)
+            }
+            let transcriber = SpeechTranscriber(
+                locale: language, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+            try await installModel(for: transcriber, in: language)
+            let analyzer = SpeechAnalyzer(modules: [transcriber])
+            let words = Task {
+                var text = ""
+                for try await result in transcriber.results where result.isFinal {
+                    text += String(result.text.characters)
+                }
+                return text
+            }
+            return try await analyze(url, with: analyzer, words: words)
         }
+    }
+
+    /// Runs `analyzer` over the file at `url` and returns the final `words`.
+    private static func analyze(_ url: URL, with analyzer: SpeechAnalyzer,
+                                words: Task<String, any Error>) async throws -> String {
+        let audio = try AVAudioFile(forReading: url)
         if let last = try await analyzer.analyzeSequence(from: audio) {
             try await analyzer.finalizeAndFinish(through: last)
         } else {

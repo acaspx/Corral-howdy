@@ -198,6 +198,9 @@ Progress: the nightly live smoke is wired (2026-11-19: `.github/workflows/live-s
 
 **Exit:** TP-VOICE-* green, including TP-VOICE-04 (voice approval of a high-risk checkpoint is impossible); WER on the command phrase set ≤ 5% (TP-VOICE-06, the voice eval, run on a real Mac).
 
+Voice eval runs:
+- 2026-11-30, `SpeechTranscriber`: 15.3% (20 errors in 131 words), failed. 14 of the 20 were agent names ("grock", "claw code"); the rest "paws", "read" for README, "poll request", "change log" and "2" for two. So push-to-talk moved to `DictationTranscriber`, told to expect the command words and the corral's agent names (TP-VOICE-07, ADR-018); the eval scores both
+
 ## M7: Native extras (~1.5 weeks; after M4)
 (The corral panel, hover cards and trace tree moved into M4.)
 1. Multi-display behavior (the level setting shipped early: desktop by default, chosen from the corral's right-click menu)

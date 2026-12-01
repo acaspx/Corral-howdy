@@ -320,6 +320,7 @@ enum CorralBridge {
             return .rejected
         case .success(let roster):
             model.agents = roster.agents
+            bar?.voice.use(names: roster.agents.map(\.name))
             model.hiddenCount = roster.hiddenCount
             model.links = roster.links
             place()
