@@ -30,6 +30,12 @@ const COMMANDS: &[&str] = &[
     "claude_code_status",
     "add_claude_code",
     "remove_claude_code",
+    "mcp_servers",
+    "add_mcp_server",
+    "remove_mcp_server",
+    "approve_mcp_server",
+    "set_mcp_tool_rule",
+    "set_mcp_trusted",
 ];
 
 fn main() {

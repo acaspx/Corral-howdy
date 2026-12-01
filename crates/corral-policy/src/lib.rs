@@ -923,6 +923,18 @@ impl Policy {
         Ok(Policy::with_ceilings(profile, self.ceilings.clone()))
     }
 
+    /// What [`Policy::decide`] applies to a call to `tool` before any grant or taint (TP-MCP-08):
+    /// its own rule, else the `mcp.call` rule or default, under the ceiling. For the settings.
+    pub fn mcp_effective(&self, tool: &str) -> Rule {
+        self.profile
+            .mcp_tools
+            .get(tool)
+            .copied()
+            .or_else(|| self.profile.rule(ActionClass::McpCall))
+            .unwrap_or_else(|| default_rule(ActionClass::McpCall))
+            .min(self.ceilings.ceiling(ActionClass::McpCall))
+    }
+
     /// `tool`'s own rule, if the profile sets one.
     pub fn mcp_rule(&self, tool: &str) -> Option<Rule> {
         self.profile.mcp_tools.get(tool).copied()

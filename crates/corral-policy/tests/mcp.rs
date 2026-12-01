@@ -293,7 +293,11 @@ fn tp_mcp_08_a_tool_s_effective_rule_is_what_decide_applies_before_any_grant() {
         "#,
     );
     assert_eq!(p.mcp_effective("notes/search"), Rule::Allow);
-    assert_eq!(p.mcp_effective("notes/create_note"), Rule::Deny, "the class rule");
+    assert_eq!(
+        p.mcp_effective("notes/create_note"),
+        Rule::Deny,
+        "the class rule"
+    );
     assert_eq!(
         Policy::new(Profile::default()).mcp_effective("notes/search"),
         Rule::Ask,
@@ -303,5 +307,9 @@ fn tp_mcp_08_a_tool_s_effective_rule_is_what_decide_applies_before_any_grant() {
         p.profile().clone(),
         Ceilings::default().cap(ActionClass::McpCall, Rule::Ask),
     );
-    assert_eq!(capped.mcp_effective("notes/search"), Rule::Ask, "under the ceiling");
+    assert_eq!(
+        capped.mcp_effective("notes/search"),
+        Rule::Ask,
+        "under the ceiling"
+    );
 }

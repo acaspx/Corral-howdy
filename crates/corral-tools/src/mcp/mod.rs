@@ -27,7 +27,7 @@ pub use config::{
     MAX_ARGS, MAX_SECRETS, MAX_SERVERS, McpConfigError, ServerConfig, servers_from_toml,
     servers_to_toml,
 };
-pub use hub::{Connected, Connector, Hub, ProcessConnector, SecretLookup};
+pub use hub::{Connected, Connector, Hub, ProcessConnector, SecretLookup, ServerStatus};
 pub use offer::{McpCallTool, offer};
 pub use process::{McpCommand, McpProcess, PASSED_ON, STDERR_KEPT, scrubbed_env, sha256_file};
 

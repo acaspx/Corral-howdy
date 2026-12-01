@@ -13,6 +13,7 @@ use crate::chatgpt_signin::{ChatGptSignedOut, ChatGptStatus};
 use crate::claude_code::{ClaudeCodeAdded, ClaudeCodeStatus};
 use crate::corral_order::{CorralAgentChoice, CorralSettingsView};
 use crate::keys::Connected;
+use crate::mcp_servers::{McpAgentView, McpSecretEntry, McpServerForm, McpServerView, McpToolView};
 use crate::provider_tools::{ProviderToolChoice, ProviderToolsView};
 use crate::traces::{RunListItem, RunListOutcome, RunTrace};
 use corral_adapters::agent::ProviderTool;
@@ -55,6 +56,11 @@ pub fn typescript() -> String {
         ChatGptSignedOut::decl(&cfg),
         ClaudeCodeStatus::decl(&cfg),
         ClaudeCodeAdded::decl(&cfg),
+        McpAgentView::decl(&cfg),
+        McpServerView::decl(&cfg),
+        McpToolView::decl(&cfg),
+        McpServerForm::decl(&cfg),
+        McpSecretEntry::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust types by apps/desktop/src-tauri/src/bindings.rs (TP-IPC-06).\n\

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-approve-mcp-server"
+description = "Enables the approve_mcp_server command without any pre-configured scope."
+commands.allow = ["approve_mcp_server"]
+
+[[permission]]
+identifier = "deny-approve-mcp-server"
+description = "Denies the approve_mcp_server command without any pre-configured scope."
+commands.deny = ["approve_mcp_server"]

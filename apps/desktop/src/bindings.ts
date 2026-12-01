@@ -460,3 +460,109 @@ program: string,
  * Its SHA-256, lowercase hex.
  */
 sha256: string, };
+
+export type McpAgentView = {
+/**
+ * The agent's ID.
+ */
+agent: string,
+/**
+ * Its name.
+ */
+agentName: string,
+/**
+ * Its servers, in the list's order.
+ */
+servers: Array<McpServerView>,
+/**
+ * Why its list can't be used, if it can't.
+ */
+problem: string | null, };
+
+export type McpServerView = {
+/**
+ * Its name.
+ */
+name: string,
+/**
+ * Its program, by full path.
+ */
+program: string,
+/**
+ * Its arguments.
+ */
+args: Array<string>,
+/**
+ * The variables its secrets go in. Never their values.
+ */
+secrets: Array<string>,
+/**
+ * Whether its output is trusted (it doesn't taint the run).
+ */
+trusted: boolean,
+/**
+ * Whether it's running.
+ */
+running: boolean,
+/**
+ * Why it didn't start, if it didn't (a changed program says so).
+ */
+problem: string | null,
+/**
+ * Its tools while it runs.
+ */
+tools: Array<McpToolView>, };
+
+export type McpToolView = {
+/**
+ * `<server>/<tool>`: the name its rule is saved under.
+ */
+id: string,
+/**
+ * Its title, or its name on the server.
+ */
+name: string,
+/**
+ * What the server says it does. Untrusted, cleaned.
+ */
+description: string,
+/**
+ * The server's `readOnlyHint`: a hint only, it decides nothing.
+ */
+readOnlyHint: boolean | null,
+/**
+ * The agent's own rule for it, if it has one.
+ */
+own: RuleChoice | null,
+/**
+ * What the policy does with a call to it.
+ */
+rule: RuleChoice, };
+
+export type McpServerForm = {
+/**
+ * Its name: 1 to 64 of a-z, 0-9, - and _.
+ */
+name: string,
+/**
+ * Its program, by full path.
+ */
+program: string,
+/**
+ * Its arguments.
+ */
+args: Array<string>,
+/**
+ * Its secrets.
+ */
+secrets: Array<McpSecretEntry>, };
+
+export type McpSecretEntry = {
+/**
+ * The variable, `UPPER_CASE`.
+ */
+var: string,
+/**
+ * The secret.
+ */
+value: string, };
