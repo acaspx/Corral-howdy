@@ -30,6 +30,7 @@ pub mod chatgpt_signin;
 pub mod claude_code;
 pub mod corral_order;
 pub mod corral_settings;
+pub mod custom_agents;
 #[cfg(feature = "e2e")]
 pub mod e2e;
 pub mod keys;
@@ -118,17 +119,25 @@ fn chatgpt_plan() -> Result<corral_adapters::chatgpt::ChatGptPlan, String> {
     ))
 }
 
-/// Each agent's MCP servers (M5 item 6): their lists in `<data>/mcp-servers`, their secrets read
-/// from the login Keychain at launch on macOS (from memory elsewhere: Corral only ships on macOS),
-/// and Corral's own environment, scrubbed, passed on.
-fn mcp_servers(data: &std::path::Path) -> mcp_servers::McpServers {
-    use std::sync::Arc;
+/// Where MCP servers' secrets are kept: the login Keychain on macOS (memory elsewhere: Corral only
+/// ships on macOS).
+fn mcp_secrets() -> std::sync::Arc<dyn corral_secrets::McpSecrets> {
     #[cfg(all(target_os = "macos", not(feature = "e2e")))]
-    let secrets: Arc<dyn corral_secrets::McpSecrets> =
-        Arc::new(corral_secrets::KeychainStore::corral());
+    let secrets: std::sync::Arc<dyn corral_secrets::McpSecrets> =
+        std::sync::Arc::new(corral_secrets::KeychainStore::corral());
     #[cfg(not(all(target_os = "macos", not(feature = "e2e"))))]
-    let secrets: Arc<dyn corral_secrets::McpSecrets> =
-        Arc::new(corral_secrets::MemoryMcpSecrets::default());
+    let secrets: std::sync::Arc<dyn corral_secrets::McpSecrets> =
+        std::sync::Arc::new(corral_secrets::MemoryMcpSecrets::default());
+    secrets
+}
+
+/// Each agent's MCP servers (M5 item 6): their lists in `<data>/mcp-servers`, their secrets read
+/// from `secrets` ([`mcp_secrets`]) at launch, and Corral's own environment, scrubbed, passed on.
+fn mcp_servers(
+    data: &std::path::Path,
+    secrets: std::sync::Arc<dyn corral_secrets::McpSecrets>,
+) -> mcp_servers::McpServers {
+    use std::sync::Arc;
     let reader = Arc::clone(&secrets);
     let lookup: corral_tools::mcp::SecretLookup =
         Arc::new(move |item: &str| match reader.get_mcp(item) {
@@ -278,7 +287,13 @@ pub fn run() {
             )));
 
             // Each agent's MCP servers; the corral starts them for its agents.
-            app.manage(std::sync::Arc::new(mcp_servers(&data)));
+            let secrets = mcp_secrets();
+            // The imported agents (M5 item 5), each in `<data>/agents/custom-<name>`.
+            app.manage(std::sync::Arc::new(agent_manifests::AgentManifests::new(
+                data.join("agents"),
+                std::sync::Arc::clone(&secrets),
+            )));
+            app.manage(std::sync::Arc::new(mcp_servers(&data, secrets)));
 
             // Claude Code, if the user added its adapter (ADR-017, TP-ACP-16).
             let claude_code = claude_code::ClaudeCodeSetup::open(data.join("claude-code.json"));

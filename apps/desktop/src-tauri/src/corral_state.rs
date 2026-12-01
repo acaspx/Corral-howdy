@@ -58,14 +58,29 @@ pub fn corral_with(
     names: &AgentNames,
     added: &[CliAgent],
 ) -> CorralAgents {
+    corral_with_custom(connected, linked, names, added, &[])
+}
+
+/// The same, with the imported agents' drops (`custom_agents::custom_cards`, TP-CUS-06): they
+/// take tasks, and come after the CLI agents and before the linked apps. Their names are their
+/// manifests', never renamed here.
+pub fn corral_with_custom(
+    connected: &[Provider],
+    linked: &LinkedSettings,
+    names: &AgentNames,
+    added: &[CliAgent],
+    custom: &[AgentCard],
+) -> CorralAgents {
     let cli = cli_agents_for(connected, added);
     let mut runnable: Vec<AgentId> = agents_for(connected)
         .into_iter()
         .map(|card| card.id)
         .collect();
     runnable.extend(cli.iter().map(|card| card.id.clone()));
+    runnable.extend(custom.iter().map(|card| card.id.clone()));
     let mut cards = agents_for(connected);
     cards.extend(cli);
+    cards.extend(custom.iter().cloned());
     let linked_cards = corral_agents(&[], linked);
     cards.extend(linked_cards);
     CorralAgents {
