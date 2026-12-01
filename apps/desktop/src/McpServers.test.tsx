@@ -40,10 +40,11 @@ const grok = (servers: McpServerView[] = [notes()], problem: string | null = nul
   agent: "grok",
   agentName: "Grok",
   servers,
+  remotes: [],
   problem,
 });
 
-const claude = (): McpAgentView => ({ agent: "claude", agentName: "Claude", servers: [], problem: null });
+const claude = (): McpAgentView => ({ agent: "claude", agentName: "Claude", servers: [], remotes: [], problem: null });
 
 function fakeApi(views: McpAgentView[] = [grok(), claude()], over: Partial<McpApi> = {}): McpApi {
   return {

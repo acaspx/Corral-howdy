@@ -191,6 +191,7 @@ pub fn run() {
             claude_code::remove_claude_code,
             mcp_servers::mcp_servers,
             mcp_servers::add_mcp_server,
+            mcp_servers::add_mcp_remote,
             mcp_servers::remove_mcp_server,
             mcp_servers::approve_mcp_server,
             mcp_servers::set_mcp_tool_rule,

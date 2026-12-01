@@ -13,7 +13,10 @@ use crate::chatgpt_signin::{ChatGptSignedOut, ChatGptStatus};
 use crate::claude_code::{ClaudeCodeAdded, ClaudeCodeStatus};
 use crate::corral_order::{CorralAgentChoice, CorralSettingsView};
 use crate::keys::Connected;
-use crate::mcp_servers::{McpAgentView, McpSecretEntry, McpServerForm, McpServerView, McpToolView};
+use crate::mcp_servers::{
+    McpAgentView, McpRemoteForm, McpRemoteView, McpSecretEntry, McpServerForm, McpServerView,
+    McpToolView,
+};
 use crate::provider_tools::{ProviderToolChoice, ProviderToolsView};
 use crate::traces::{RunListItem, RunListOutcome, RunTrace};
 use corral_adapters::agent::ProviderTool;
@@ -58,6 +61,8 @@ pub fn typescript() -> String {
         ClaudeCodeAdded::decl(&cfg),
         McpAgentView::decl(&cfg),
         McpServerView::decl(&cfg),
+        McpRemoteView::decl(&cfg),
+        McpRemoteForm::decl(&cfg),
         McpToolView::decl(&cfg),
         McpServerForm::decl(&cfg),
         McpSecretEntry::decl(&cfg),

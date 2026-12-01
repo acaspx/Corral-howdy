@@ -298,6 +298,9 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-53** Approving records the program as it is now and starts the server again
 - **TP-MCP-54** A tool's rule and a server's trust are saved in the agent's policy, which bumps its version so it's built again; a bad tool name, an unknown agent or a policy that can't be used is refused
 - **TP-MCP-55** A list that can't be used is shown with why, and isn't added to
+- **TP-MCP-56** Adding a remote server (`apps/desktop/src-tauri/tests/mcp_remote_settings.rs`) keeps its token in its own Keychain item `<agent>.<server>.token` with only a reference in the list (T29), and starts it; the settings show its address, that it has a token (never the token), whether it's connected, and its tools with their rules. A blank token is none
+- **TP-MCP-57** A remote server that can't be added (a name taken, a bad name, plain HTTP off this Mac, another scheme, a user or password in the address, a token with a space) changes nothing: no list change, no token kept, and the refusal never holds the token
+- **TP-MCP-58** Removing a remote server stops it and deletes its token; approving one is refused (there's no program on this Mac); its form's debug output never shows the token
 - **TP-MCP-60** The main window's MCP servers section (`apps/desktop/src/McpServers.test.tsx`) shows each agent's servers: running, starting or not running with why, the program, the secrets by variable name only, and each tool with its description, the server's read-only hint (said to be a hint, not a rule) and its rule
 - **TP-MCP-61** A tool's rule is sent by its `<server>/<tool>` name; Default clears the tool's own rule and shows what the agent's MCP default is
 - **TP-MCP-62** Trusting a server's output is a switch, off by default
