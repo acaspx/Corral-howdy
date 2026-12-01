@@ -201,6 +201,7 @@ Progress: the nightly live smoke is wired (2026-11-19: `.github/workflows/live-s
 Voice eval runs:
 - 2026-11-30, `SpeechTranscriber`: 15.3% (20 errors in 131 words), failed. 14 of the 20 were agent names ("grock", "claw code"); the rest "paws", "read" for README, "poll request", "change log" and "2" for two. So push-to-talk moved to `DictationTranscriber`, told to expect the command words and the corral's agent names (TP-VOICE-07, ADR-018); the eval scores both
 - 2026-11-30, `DictationTranscriber` with Corral's words: 100% (it heard nothing in any phrase), failed; `SpeechTranscriber` 15.3% again. Push-to-talk went back to `SpeechTranscriber`; the eval now gives `DictationTranscriber` the audio converted to the analyzer's format, for comparison only
+- 2026-11-30, `DictationTranscriber` with converted audio: 100% again, so it's out. Decided: a sound-alike of one agent's name names it in stop, pause, deny and a task, approve still needing the name itself (TP-VOICE-08), and the eval scores the words as Corral takes them. That run replayed through the core: 5.3% (7 errors in 131 words: "approve grock", "approve claw code", "read" for README, "poll request", "change log" and "2" for two). Decided to leave M6's exit open at that, not change the scoring or let approve take sound-alikes
 
 ## M7: Native extras (~1.5 weeks; after M4)
 (The corral panel, hover cards and trace tree moved into M4.)

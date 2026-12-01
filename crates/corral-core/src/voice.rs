@@ -12,7 +12,18 @@
 //!   [`voice_cant_approve`] says what to do instead.
 //!
 //! Anything else is dictation: the words go to the prompt bar, unsent (TP-VOICE-01). So is a
-//! command with a name the corral doesn't know, so a misheard name never acts.
+//! command with a name the corral doesn't know.
+//!
+//! **Sound-alikes** (TP-VOICE-08; decided 2026-11-30, ADR-018): Apple's engine hears "Grok" as
+//! "grock" and "Claude" as "claw", "clot", "clog" or "clawed". In stop, pause, deny and a task, a
+//! word that sounds like exactly one agent's name names that agent, and the bar's line then says
+//! who was stopped, paused, denied or sent to; "paws" is "pause". Approve needs the name itself:
+//! deny only ever stops an action, approve lets one go ahead. A word that sounds like two agents,
+//! or like none closely enough, names no one. Sounding alike
+//! is [`sound_key`] (spelling folded so "c", "ck" and "k" match, "aw" and "au" read as "o", a
+//! silent final "e" dropped, doubled letters single) within one letter, for names of four or more
+//! letters once folded; shorter names must match exactly. [`understood`] is a phrase as the core
+//! took it, sound-alikes replaced by the names: what the voice eval scores.
 //!
 //! [`decide`] turns a phrase into what the corral does now: approve and deny answer the
 //! checkpoint the agent's card shows, or nothing happens and the bar says why. After a command
@@ -23,6 +34,7 @@ use crate::domain::Risk;
 use crate::ids::{AgentId, CheckpointId};
 use crate::mention::{Addressee, named};
 use crate::prompt_bar::{BarAgent, Sent, and_list, name_of};
+use std::ops::Range;
 
 /// What a spoken phrase does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +64,146 @@ const EVERYONE: [&str; 3] = ["everyone", "everybody", "all"];
 /// What `transcript` does, given the corral's `agents`.
 pub fn hear(transcript: &str, agents: &[Addressee]) -> Spoken {
     let said = transcript.trim();
-    command(said, agents).unwrap_or_else(|| Spoken::Dictation(said.to_owned()))
+    command(said, agents)
+        .map(|(spoken, _)| spoken)
+        .unwrap_or_else(|| Spoken::Dictation(said.to_owned()))
+}
+
+/// `transcript`, trimmed, as the core took it: in a command, each sound-alike replaced by the
+/// name it stood for and "paws" by "pause". Anything that isn't a command is as said.
+pub fn understood(transcript: &str, agents: &[Addressee]) -> String {
+    let said = transcript.trim();
+    let Some((_, mut fixes)) = command(said, agents) else {
+        return said.to_owned();
+    };
+    fixes.sort_by_key(|fix| std::cmp::Reverse(fix.at.start));
+    let mut text = said.to_owned();
+    for fix in fixes {
+        if text.is_char_boundary(fix.at.start) && text.is_char_boundary(fix.at.end) {
+            text.replace_range(fix.at, &fix.to);
+        }
+    }
+    text
+}
+
+/// A word the core took as another: where it was said, and what it stood for.
+struct Fix {
+    at: Range<usize>,
+    to: String,
+}
+
+/// `word` folded so words that sound alike in English spell alike: lowercase, "ck", "c" and "q"
+/// as "k", "ph" as "f", "z" as "s", "aw" and "au" as "o", a final "e" dropped, doubled letters
+/// single. A word with other than ASCII letters is only lowercased.
+pub fn sound_key(word: &str) -> String {
+    let lower = word.to_lowercase();
+    if !lower.chars().all(|c| c.is_ascii_lowercase()) {
+        return lower;
+    }
+    let mut key = lower
+        .replace("ck", "k")
+        .replace("ph", "f")
+        .replace(['c', 'q'], "k")
+        .replace('z', "s")
+        .replace("aw", "o")
+        .replace("au", "o");
+    if key.len() > 2 && key.ends_with('e') {
+        key.pop();
+    }
+    let mut single = String::with_capacity(key.len());
+    for c in key.chars() {
+        if !single.ends_with(c) {
+            single.push(c);
+        }
+    }
+    single
+}
+
+/// Whether `heard` sounds like the name word `name`.
+fn sounds_like(heard: &str, name: &str) -> bool {
+    let (heard, name) = (sound_key(heard), sound_key(name));
+    if heard.is_empty() || name.is_empty() {
+        return false;
+    }
+    if heard == name {
+        return true;
+    }
+    name.chars().count() >= 4
+        && heard.chars().next() == name.chars().next()
+        && edits(&heard, &name) <= 1
+}
+
+/// The fewest swaps, deletions and insertions turning `a` into `b`, in characters.
+fn edits(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    let mut current = vec![0; b.len() + 1];
+    for (i, x) in a.iter().enumerate() {
+        current[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let swap = previous[j] + usize::from(x != y);
+            current[j + 1] = swap.min(previous[j + 1] + 1).min(current[j] + 1);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[b.len()]
+}
+
+/// The first `n` words of `text`, each with the byte offset just past it. A word is letters,
+/// digits, `'` and `-`; only spaces may come between them.
+fn leading_words(text: &str, n: usize) -> Vec<(&str, usize)> {
+    let mut words = Vec::new();
+    let mut at = 0;
+    while words.len() < n {
+        let rest = text.get(at..).unwrap_or_default();
+        let start = at + (rest.len() - rest.trim_start().len());
+        let after = text.get(start..).unwrap_or_default();
+        let len: usize = after
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '\'' || *c == '-')
+            .map(char::len_utf8)
+            .sum();
+        if len == 0 {
+            break;
+        }
+        words.push((
+            text.get(start..start + len).unwrap_or_default(),
+            start + len,
+        ));
+        at = start + len;
+    }
+    words
+}
+
+/// The agent whose name `text` starts with a sound-alike of, and how many bytes it took: the
+/// name with the most words that matches, when only one agent's does.
+fn sound_alike<'a>(text: &str, agents: &'a [Addressee]) -> Option<(&'a Addressee, usize)> {
+    let mut best: Vec<(&Addressee, usize, usize)> = Vec::new();
+    for agent in agents {
+        let name: Vec<&str> = agent.name.split_whitespace().collect();
+        if name.is_empty() {
+            continue;
+        }
+        let heard = leading_words(text, name.len());
+        let matches = heard.len() == name.len()
+            && heard.iter().zip(&name).all(|((h, _), n)| sounds_like(h, n));
+        let Some(&(_, end)) = heard.last() else {
+            continue;
+        };
+        if !matches {
+            continue;
+        }
+        match best.first() {
+            Some(&(_, words, _)) if words > name.len() => {}
+            Some(&(_, words, _)) if words == name.len() => best.push((agent, name.len(), end)),
+            Some(_) | None => best = vec![(agent, name.len(), end)],
+        }
+    }
+    match best.as_slice() {
+        [(agent, _, end)] => Some((*agent, *end)),
+        _ => None,
+    }
 }
 
 /// Why a spoken approve of a `risk` checkpoint was refused, and what to do instead; `None` when
@@ -253,46 +404,62 @@ pub fn said_answer(
     }
 }
 
-fn command(said: &str, agents: &[Addressee]) -> Option<Spoken> {
+fn command(said: &str, agents: &[Addressee]) -> Option<(Spoken, Vec<Fix>)> {
     let (verb, rest) = said.split_once(char::is_whitespace)?;
-    let verb = verb.to_lowercase();
+    let mut fixes = Vec::new();
+    let mut verb = verb.to_lowercase();
+    if verb == "paws" {
+        fixes.push(Fix {
+            at: 0..4,
+            to: "pause".to_owned(),
+        });
+        verb = "pause".to_owned();
+    }
     let rest = rest.trim();
     // Names end at the end, so trailing punctuation goes; a task keeps its own.
     let named_only = rest.trim_end_matches(['.', '!', '?']).trim_end();
-    match verb.as_str() {
-        "stop" => targets(named_only, agents).map(Spoken::Stop),
-        "pause" => targets(named_only, agents).map(Spoken::Pause),
+    let spoken = match verb.as_str() {
+        "stop" => targets(named_only, said, agents, &mut fixes).map(Spoken::Stop),
+        "pause" => targets(named_only, said, agents, &mut fixes).map(Spoken::Pause),
         "approve" | "deny" => {
-            let [agent] = <[AgentId; 1]>::try_from(names(named_only, agents)?).ok()?;
+            // Approve needs the name itself; deny takes a sound-alike.
+            let loose = (verb == "deny").then_some(&mut fixes);
+            let (chosen, left) = leading_names(named_only, said, agents, loose);
+            let [agent] = <[AgentId; 1]>::try_from(chosen).ok()?;
+            if !left.is_empty() {
+                return None;
+            }
             Some(if verb == "approve" {
                 Spoken::Approve(agent)
             } else {
                 Spoken::Deny(agent)
             })
         }
-        "ask" | "tell" | "deploy" => task(rest, agents),
+        "ask" | "tell" | "deploy" => task(rest, said, agents, &mut fixes),
         _ => None,
-    }
+    }?;
+    Some((spoken, fixes))
 }
 
 /// The agents `text` names, all of it, or every agent for "everyone".
-fn targets(text: &str, agents: &[Addressee]) -> Option<Vec<AgentId>> {
+fn targets(
+    text: &str,
+    said: &str,
+    agents: &[Addressee],
+    fixes: &mut Vec<Fix>,
+) -> Option<Vec<AgentId>> {
     if EVERYONE.iter().any(|word| text.eq_ignore_ascii_case(word)) {
         return (!agents.is_empty()).then(|| agents.iter().map(|a| a.id.clone()).collect());
     }
-    names(text, agents)
-}
-
-/// The agents `text` names, all of it: names joined by commas, `and` or `&`. `None` if any part
-/// isn't an agent's name.
-fn names(text: &str, agents: &[Addressee]) -> Option<Vec<AgentId>> {
-    let (chosen, rest) = leading_names(text, agents);
+    // The agents `text` names, all of it: names joined by commas, `and` or `&`. `None` if any
+    // part isn't an agent's name or a sound-alike of one.
+    let (chosen, rest) = leading_names(text, said, agents, Some(fixes));
     (rest.is_empty() && !chosen.is_empty()).then_some(chosen)
 }
 
 /// "<names> to <task>".
-fn task(text: &str, agents: &[Addressee]) -> Option<Spoken> {
-    let (chosen, rest) = leading_names(text, agents);
+fn task(text: &str, said: &str, agents: &[Addressee], fixes: &mut Vec<Fix>) -> Option<Spoken> {
+    let (chosen, rest) = leading_names(text, said, agents, Some(fixes));
     if chosen.is_empty() {
         return None;
     }
@@ -303,11 +470,34 @@ fn task(text: &str, agents: &[Addressee]) -> Option<Spoken> {
     })
 }
 
-/// The agents named at the start of `text`, each once, and what follows them.
-fn leading_names<'a>(text: &'a str, agents: &[Addressee]) -> (Vec<AgentId>, &'a str) {
+/// The agents named at the start of `text` (part of `said`), each once, and what follows them.
+/// With `fixes`, a sound-alike names its agent too, and where it was said is kept there.
+fn leading_names<'a>(
+    text: &'a str,
+    said: &str,
+    agents: &[Addressee],
+    mut fixes: Option<&mut Vec<Fix>>,
+) -> (Vec<AgentId>, &'a str) {
     let mut chosen: Vec<AgentId> = Vec::new();
     let mut rest = text.trim_start();
-    while let Some((agent, len)) = named(rest, agents) {
+    loop {
+        let (agent, len) = match named(rest, agents) {
+            Some(found) => found,
+            None => {
+                let Some(fixes) = fixes.as_deref_mut() else {
+                    break;
+                };
+                let Some((agent, len)) = sound_alike(rest, agents) else {
+                    break;
+                };
+                let start = (rest.as_ptr() as usize).saturating_sub(said.as_ptr() as usize);
+                fixes.push(Fix {
+                    at: start..start + len,
+                    to: agent.name.clone(),
+                });
+                (agent, len)
+            }
+        };
         if !chosen.contains(&agent.id) {
             chosen.push(agent.id.clone());
         }
