@@ -392,6 +392,7 @@ impl Core {
             | Intent::ShowLinked { .. }
             | Intent::HideLinked(_)
             | Intent::OpenLinked(_)
+            | Intent::SetLinkedStatus { .. }
             | Intent::ApproveWithTouchId { .. }
             | Intent::VoiceHeard(_)) => panic!("not in a journey yet: {other:?}"),
             Intent::OpenTrace(agent) => {

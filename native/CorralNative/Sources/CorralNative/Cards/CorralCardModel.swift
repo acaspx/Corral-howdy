@@ -225,13 +225,16 @@ public struct CorralCardModel: Equatable, Sendable {
     }
 
     /// `linkedApp`: for a linked app's drop, the app it opens in. Corral can't give it tasks, so
-    /// its card says so and offers only Open (ADR-005, docs/07 §8.3).
-    public init(agentName: String, card: CorralRunCard?, linkedApp: String? = nil) {
+    /// its card says so and offers only Open (ADR-005, docs/07 §8.3). `linkedStatus`: the status
+    /// you set for it, shown as yours (TP-LINK-08).
+    public init(agentName: String, card: CorralRunCard?, linkedApp: String? = nil,
+                linkedStatus: CorralLinkedStatus? = nil) {
         dialogLabel = "\(agentName)'s card"
         if let linkedApp {
             label = "\(agentName.uppercased()) · LINKED APP"
             headline = "Works in \(linkedApp)"
-            status = "Not managed by Corral"
+            status = linkedStatus.map { "\($0.title), as you set it · Not managed by Corral" }
+                ?? "Not managed by Corral"
             answer = nil
             answerTruncated = false
             error = nil

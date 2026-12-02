@@ -47,7 +47,7 @@ use crate::custom_agents::{
 };
 use crate::keys::Keys;
 use crate::keys::connected;
-use crate::linked::LinkedStore;
+use crate::linked::{LinkedStatusStore, LinkedStore};
 use crate::logos::{LogoStore, fetch_missing};
 use crate::mcp_servers::McpServers;
 use crate::native;
@@ -60,7 +60,9 @@ use corral_adapters::catalog::{
     AgentRouter, CliAgent, ModelChoice, Rebuilt, Switched, agent_for, models,
 };
 use corral_adapters::chatgpt::{ChatGptPlan, PlanAgent, PlanBuild};
-use corral_adapters::linked::{LinkChange, LinkedApp, LinkedSettings};
+use corral_adapters::linked::{
+    LinkChange, LinkedApp, LinkedSettings, LinkedStatus, LinkedStatuses,
+};
 use corral_adapters::logos::LogoId;
 #[cfg(not(feature = "e2e"))]
 use corral_adapters::logos::ReqwestLogoFetcher;
@@ -101,10 +103,12 @@ pub const GPT_MODEL: &str = corral_adapters::catalog::GPT_MODEL;
 /// The model Muse Spark's agent uses when its saved one can't be read (M5 item 2).
 pub const MUSE_MODEL: &str = corral_adapters::catalog::MUSE_MODEL;
 
-/// The linked apps the user chose, and where the choice is kept.
+/// The linked apps the user chose, the status set for each, and where they're kept.
 struct Linked {
     store: Option<LinkedStore>,
     settings: Mutex<LinkedSettings>,
+    status_store: Option<LinkedStatusStore>,
+    statuses: Mutex<LinkedStatuses>,
 }
 
 /// What `setup` keeps alive for the life of the app. Cheap to clone: the intent callback holds
@@ -393,8 +397,42 @@ impl Corral {
                 eprintln!("corral: {e}; the change lasts until Corral quits");
             }
             *settings = next;
+            // A hidden app's status goes with it.
+            self.change_statuses(|statuses| statuses.keep_shown(&next));
         }
         self.refresh(self.keys.as_ref());
+    }
+
+    /// Sets or clears a shown linked app's status from the right-click menu (TP-LINK-08), saves
+    /// it and updates the corral. One for an app whose drop isn't shown is dropped.
+    pub fn set_linked_status(&self, app: LinkedApp, status: Option<LinkedStatus>) {
+        if !self.linked_settings().shown().contains(&app) {
+            eprintln!("corral: {} isn't shown, so its status wasn't set", app.id());
+            return;
+        }
+        let now = self.feed.clock.now_ms();
+        self.change_statuses(|statuses| statuses.set(app, status, now));
+    }
+
+    /// Applies `change` to the statuses; if they changed, saves them and sends them to the corral.
+    /// Statuses that can't be saved still show until Corral quits, and that's logged.
+    fn change_statuses(&self, change: impl FnOnce(&mut LinkedStatuses) -> bool) {
+        let next = {
+            let Ok(mut statuses) = self.linked.statuses.lock() else {
+                eprintln!("corral: the linked statuses are poisoned; the change was dropped");
+                return;
+            };
+            if !change(&mut statuses) {
+                return;
+            }
+            if let Some(store) = &self.linked.status_store
+                && let Err(e) = store.save(&statuses)
+            {
+                eprintln!("corral: {e}; the status lasts until Corral quits");
+            }
+            *statuses
+        };
+        self.feed.set_linked_statuses(next);
     }
 
     /// Opens a linked app's own site (ADR-005): a fixed URL, never one from Swift.
@@ -474,6 +512,19 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
             LinkedSettings::default()
         }
     };
+    let status_store = data_dir
+        .as_ref()
+        .map(|d| LinkedStatusStore::new(d.join("linked-status.json")));
+    let mut statuses = match status_store.as_ref().map(LinkedStatusStore::load) {
+        None => LinkedStatuses::default(),
+        Some(Ok(statuses)) => statuses,
+        Some(Err(e)) => {
+            eprintln!("corral: {e}; no linked app statuses this time");
+            LinkedStatuses::default()
+        }
+    };
+    // Only the shown apps' statuses count; lapsed ones are dropped as the roster is built.
+    statuses.keep_shown(&linked);
 
     let keys = app.state::<Keys>().0.clone();
     let plan = Arc::clone(app.state::<Arc<ChatGptSignIn>>().plan());
@@ -495,13 +546,10 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
         &added_cli(&claude_code),
         &custom_cards(&custom, &connected),
     );
+    let mut state = CorralState::open(order, agents.cards, linked, clock.now_ms());
+    state.set_linked_statuses(statuses, clock.now_ms());
     let feed = Arc::new(CorralFeed {
-        views: Mutex::new(CorralState::open(
-            order,
-            agents.cards,
-            linked,
-            clock.now_ms(),
-        )),
+        views: Mutex::new(state),
         app: app.clone(),
         clock: Arc::clone(&clock),
     });
@@ -535,6 +583,8 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
         linked: Arc::new(Linked {
             store: linked_store,
             settings: Mutex::new(linked),
+            status_store,
+            statuses: Mutex::new(statuses),
         }),
         keys,
         desk,
@@ -1186,6 +1236,19 @@ impl CorralFeed {
 
     /// Replaces the corral's agents and, if the corral changed, sends the new roster. The usage
     /// order picks and sorts the shown ones (TP-USAGE-07, 08).
+    /// Replaces the linked apps' statuses and, if they changed, sends the new roster
+    /// (TP-LINK-08).
+    fn set_linked_statuses(&self, statuses: LinkedStatuses) {
+        let Ok(mut views) = self.views.lock() else {
+            eprintln!("corral: the corral view is poisoned; the corral stops updating");
+            return;
+        };
+        let now = self.clock.now_ms();
+        if views.set_linked_statuses(statuses, now) {
+            self.send(views.snapshot(now));
+        }
+    }
+
     fn set_agents(&self, cards: Vec<AgentCard>, linked: LinkedSettings) {
         let Ok(mut views) = self.views.lock() else {
             eprintln!("corral: the corral view is poisoned; the corral stops updating");
@@ -1334,7 +1397,8 @@ impl CorralFeed {
     }
 
     /// Once a second, while some card's clock is moving, sends the roster so elapsed time ticks
-    /// (TP-SKEL-04). The thread lives as long as the app.
+    /// (TP-SKEL-04); also when a linked app's status lapses (TP-LINK-08). The thread lives as
+    /// long as the app.
     fn start_ticking(self: &Arc<Self>) {
         let feed = Arc::downgrade(self);
         let spawned = std::thread::Builder::new()
@@ -1343,9 +1407,13 @@ impl CorralFeed {
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
                     let Some(feed) = feed.upgrade() else { return };
-                    let Ok(views) = feed.views.lock() else { return };
-                    if views.cards.is_ticking() {
-                        feed.send(views.snapshot(feed.clock.now_ms()));
+                    let Ok(mut views) = feed.views.lock() else {
+                        return;
+                    };
+                    let now = feed.clock.now_ms();
+                    let lapsed = views.linked_statuses_lapsed(now);
+                    if views.cards.is_ticking() || lapsed {
+                        feed.send(views.snapshot(now));
                     }
                 }
             });
@@ -1517,6 +1585,11 @@ fn on_intent(slot: &OnceLock<Corral>, result: Result<Intent, BridgeError>) {
             });
         }
         Intent::OpenLinked(app) => corral.open_linked(app),
+        Intent::SetLinkedStatus { app, status } => {
+            tauri::async_runtime::spawn_blocking(move || {
+                corral.set_linked_status(app, status);
+            });
+        }
         Intent::CorralIdle(idle) => corral.feed.corral_idle(idle),
         Intent::OpenTrace(agent) => corral.feed.open_trace(&agent),
         Intent::PromptBarEdited(edit) => {

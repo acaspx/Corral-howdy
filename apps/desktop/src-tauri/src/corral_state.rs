@@ -12,7 +12,7 @@ use crate::bridge::{PromptBarSnapshot, RosterSnapshot};
 use crate::corral_order::{CorralOrder, CorralSettingsView};
 use crate::prompt_bar_feed;
 use corral_adapters::catalog::{CliAgent, agents_for, cli_agents_for, corral_agents};
-use corral_adapters::linked::LinkedSettings;
+use corral_adapters::linked::{LinkedSettings, LinkedStatuses};
 use corral_core::checkpoint_note::{NoteDesk, Notice};
 use corral_core::corral_view::{AgentCard, CorralTracker, DropState};
 use corral_core::event::{Event, EventBody};
@@ -104,6 +104,8 @@ pub struct CorralState {
     pub(crate) logos: HashMap<AgentId, String>,
     /// Which linked apps show, for the right-click menu.
     pub(crate) linked: LinkedSettings,
+    /// The status you set for each linked app (TP-LINK-08).
+    linked_statuses: LinkedStatuses,
     /// The checkpoint notifications that are out (TP-CHK-22).
     pub(crate) notes: NoteDesk,
     nonces: Nonces,
@@ -132,6 +134,7 @@ impl CorralState {
             cards: RunCards::default(),
             logos: HashMap::new(),
             linked,
+            linked_statuses: LinkedStatuses::default(),
             notes: NoteDesk::default(),
             nonces: Box::new(crate::agent_tools::random_id),
         }
@@ -261,6 +264,22 @@ impl CorralState {
             })
             .with_logos(|id| self.logos.get(id).cloned())
             .with_linked(&self.linked)
+            .with_linked_statuses(&self.linked_statuses, now_ms)
+    }
+
+    /// Replaces the statuses you set for the linked apps (TP-LINK-08). True when they changed.
+    pub fn set_linked_statuses(&mut self, statuses: LinkedStatuses, now_ms: u64) -> bool {
+        let mut statuses = statuses;
+        statuses.forget_lapsed(now_ms);
+        let changed = self.linked_statuses != statuses;
+        self.linked_statuses = statuses;
+        changed
+    }
+
+    /// Forgets the statuses that lapsed by `now_ms`: true when one did, so the roster is sent
+    /// again without it. Checked once a second with the card clock.
+    pub fn linked_statuses_lapsed(&mut self, now_ms: u64) -> bool {
+        self.linked_statuses.forget_lapsed(now_ms)
     }
 
     /// The main window's Corral section (TP-USAGE-15, 16): every agent, which show, and whether

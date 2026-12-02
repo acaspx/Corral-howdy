@@ -49,6 +49,13 @@ public struct CorralRoster: Equatable, Sendable {
         do { wire = try JSONDecoder().decode(Wire.self, from: data) } catch { return .failure(.malformed) }
         guard wire.v == wireVersion else { return .failure(.unsupportedVersion(wire.v)) }
 
+        // A status this build doesn't know is no status; the roster still shows.
+        let dot: String? = wire.links?.dot
+        let links = CorralLinks(muse: wire.links?.muse ?? false,
+                                dot: dot.flatMap(nonEmpty(max: maxLookLength)),
+                                museStatus: wire.links?.museStatus.flatMap(CorralLinkedStatus.init(rawValue:)),
+                                dotStatus: wire.links?.dotStatus.flatMap(CorralLinkedStatus.init(rawValue:)))
+
         var seen = Set<String>()
         var shown: [CorralAgentToken] = []
         var overflow = 0
@@ -67,8 +74,10 @@ public struct CorralRoster: Equatable, Sendable {
             // A logo path that isn't a logo in a logos folder is dropped; the drop still shows.
             let logoPath = agent.logo.flatMap { CorralLogo.isValidPath($0) ? $0 : nil }
             let linkedApp = agent.linked.flatMap(nonEmpty(max: maxLinkedAppLength))
+            // Only a linked drop takes the status you set for its app (TP-LINK-08).
+            let linkedStatus = linkedApp == nil ? nil : links.status(for: agent.id)
             shown.append(CorralAgentToken(id: agent.id, name: name, monogram: monogram, status: status,
-                                          logoPath: logoPath, linkedApp: linkedApp))
+                                          logoPath: logoPath, linkedApp: linkedApp, linkedStatus: linkedStatus))
         }
         let hidden = min(max(wire.hidden, 0), maxHidden) + overflow
 
@@ -81,9 +90,6 @@ public struct CorralRoster: Equatable, Sendable {
                   let decoded = CorralRunCard(card) else { continue }
             cards[card.id] = decoded
         }
-        let dot: String? = wire.links?.dot
-        let links = CorralLinks(muse: wire.links?.muse ?? false,
-                                dot: dot.flatMap(nonEmpty(max: maxLookLength)))
         return .success(CorralRoster(agents: shown, hiddenCount: min(hidden, maxHidden), cards: cards,
                                      links: links, trace: wire.trace.map { CorralTrace($0) } ?? .empty))
     }
@@ -134,11 +140,15 @@ public struct CorralRoster: Equatable, Sendable {
         struct Links: Decodable {
             let muse: Bool?
             let dot: String?
+            let museStatus: String?
+            let dotStatus: String?
             init(from decoder: Decoder) throws {
-                try rejectUnknownKeys(decoder, allowed: ["muse", "dot"])
+                try rejectUnknownKeys(decoder, allowed: ["muse", "dot", "museStatus", "dotStatus"])
                 let c = try decoder.container(keyedBy: AnyKey.self)
                 muse = try c.decodeIfPresent(Bool.self, forKey: AnyKey("muse"))
                 dot = try c.decodeIfPresent(String.self, forKey: AnyKey("dot"))
+                museStatus = try c.decodeIfPresent(String.self, forKey: AnyKey("museStatus"))
+                dotStatus = try c.decodeIfPresent(String.self, forKey: AnyKey("dotStatus"))
             }
         }
 
@@ -171,14 +181,59 @@ public struct CorralRoster: Equatable, Sendable {
     }
 }
 
-/// Which linked apps show (ADR-005). `dot` is your dot's look, as Rust named it.
+/// Which linked apps show (ADR-005). `dot` is your dot's look, as Rust named it. Each status is
+/// the one you set, while it lasts and the app's drop shows (TP-LINK-08).
 public struct CorralLinks: Equatable, Sendable {
     public var muse: Bool
     public var dot: String?
+    public var museStatus: CorralLinkedStatus?
+    public var dotStatus: CorralLinkedStatus?
 
-    public init(muse: Bool, dot: String?) {
+    public init(muse: Bool, dot: String?, museStatus: CorralLinkedStatus? = nil,
+                dotStatus: CorralLinkedStatus? = nil) {
         self.muse = muse
         self.dot = dot
+        self.museStatus = museStatus
+        self.dotStatus = dotStatus
+    }
+
+    /// The status for a linked drop's ID (`muse` or `dot`), if it has one.
+    public func status(for id: String) -> CorralLinkedStatus? {
+        switch id {
+        case "muse": museStatus
+        case "dot": dotStatus
+        default: nil
+        }
+    }
+}
+
+/// What a linked app is doing, as you set it from the right-click menu (TP-LINK-08). Corral can't
+/// see it, so everything about it says it's yours. Raw values are Rust's
+/// (`corral_adapters::linked::LinkedStatus`).
+public enum CorralLinkedStatus: String, CaseIterable, Equatable, Sendable {
+    case working
+    case waitingOnYou
+    case done
+
+    /// The menu wording.
+    public var title: String {
+        switch self {
+        case .working: "Working"
+        case .waitingOnYou: "Waiting on you"
+        case .done: "Done"
+        }
+    }
+
+    /// What VoiceOver says.
+    public var spoken: String { "\(title.lowercased()), as you set it" }
+
+    /// The drop's mark for it, drawn like an agent Corral runs.
+    public var shownStatus: CorralAgentToken.Status {
+        switch self {
+        case .working: .working
+        case .waitingOnYou: .needsYou
+        case .done: .done
+        }
     }
 }
 
@@ -209,6 +264,7 @@ public enum CorralIntentWire {
         var cursor: Int? = nil
         var selection: [String]? = nil
         var all: Bool? = nil
+        var status: String? = nil
     }
 
     public static func encode(_ intent: CorralIntent) -> Data? {
@@ -226,6 +282,7 @@ public enum CorralIntentWire {
         case .showLinked(let id, let look): body = Body(kind: "showLinked", id: id, look: look)
         case .hideLinked(let id): body = Body(kind: "hideLinked", id: id)
         case .openLinked(let id): body = Body(kind: "openLinked", id: id)
+        case .setLinkedStatus(let id, let status): body = Body(kind: "setLinkedStatus", id: id, status: status)
         case .stopAll: body = Body(kind: "stopAll")
         case .corralIdle(let idle): body = Body(kind: "corralIdle", idle: idle)
         case .approveCheckpoint(let id, let checkpoint, let forRun):

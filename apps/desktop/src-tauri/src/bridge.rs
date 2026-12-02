@@ -4,7 +4,7 @@
 //! `native/CorralNative/Fixtures/bridge` are tested from both sides (TP-BRIDGE-01..04), so a change
 //! on one side fails the other's tests. The FFI itself lives in `native.rs`.
 
-use corral_adapters::linked::{DotLook, LinkedApp, LinkedSettings};
+use corral_adapters::linked::{DotLook, LinkedApp, LinkedSettings, LinkedStatus, LinkedStatuses};
 use corral_core::agent_text::is_plain;
 use corral_core::checkpoint_note::{NoteClick, NoteOffer, NoteTrouble, Notice};
 use corral_core::controls::MAX_PROMPT_BYTES;
@@ -192,6 +192,12 @@ pub struct LinksSnapshot {
     /// Your dot's look, when its drop shows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dot: Option<&'static str>,
+    /// Muse's status as you set it, while it lasts and its drop shows (TP-LINK-08).
+    #[serde(rename = "museStatus", skip_serializing_if = "Option::is_none")]
+    pub muse_status: Option<&'static str>,
+    /// Your dot's, the same way.
+    #[serde(rename = "dotStatus", skip_serializing_if = "Option::is_none")]
+    pub dot_status: Option<&'static str>,
 }
 
 /// What a drop's hover card and result card show, from the core's [`RunCard`]. Text is already
@@ -487,7 +493,20 @@ impl RosterSnapshot {
         self.links = (!settings.is_empty()).then(|| LinksSnapshot {
             muse: settings.muse,
             dot: settings.dot.map(DotLook::id),
+            muse_status: None,
+            dot_status: None,
         });
+        self
+    }
+
+    /// Adds the status you set for each shown linked app, while it lasts at `now_ms` (TP-LINK-08).
+    /// Call after [`Self::with_linked`]; an app whose drop doesn't show gets none.
+    pub fn with_linked_statuses(mut self, statuses: &LinkedStatuses, now_ms: u64) -> Self {
+        if let Some(links) = &mut self.links {
+            let status = |app| statuses.current(app, now_ms).map(LinkedStatus::id);
+            links.muse_status = links.muse.then(|| status(LinkedApp::Muse)).flatten();
+            links.dot_status = links.dot.and_then(|_| status(LinkedApp::Dot));
+        }
         self
     }
 
@@ -910,6 +929,13 @@ pub enum Intent {
     HideLinked(LinkedApp),
     /// Open on a linked drop's card.
     OpenLinked(LinkedApp),
+    /// Set or clear a linked app's status, from the right-click menu (TP-LINK-08).
+    SetLinkedStatus {
+        /// The app.
+        app: LinkedApp,
+        /// The status; `None` clears it.
+        status: Option<LinkedStatus>,
+    },
     /// Stop all agents, from the right-click menu (Recall-all).
     StopAll,
     /// The corral turned idle (true) or busy (false): no hover, no card opening or open. Rust
@@ -1087,6 +1113,11 @@ enum IntentWire {
     OpenLinked {
         id: String,
     },
+    SetLinkedStatus {
+        id: String,
+        #[serde(default)]
+        status: Option<String>,
+    },
     StopAll {},
     CorralIdle {
         idle: bool,
@@ -1157,7 +1188,7 @@ pub enum BridgeError {
     /// A task over the core's prompt limit.
     #[error("task is {0} bytes; the limit is {MAX_PROMPT_BYTES}")]
     PromptTooLong(usize),
-    /// A linked app or look this build doesn't know, or a look for an app that has none.
+    /// A linked app, look or status this build doesn't know, or a look for an app that has none.
     #[error("unknown linked app or look")]
     BadLinked,
     /// A denial note over [`MAX_NOTE_BYTES`].
@@ -1246,6 +1277,12 @@ pub fn decode_intent(bytes: &[u8]) -> Result<Intent, BridgeError> {
         }
         IntentWire::HideLinked { id } => Ok(Intent::HideLinked(linked_app(&id)?)),
         IntentWire::OpenLinked { id } => Ok(Intent::OpenLinked(linked_app(&id)?)),
+        IntentWire::SetLinkedStatus { id, status } => Ok(Intent::SetLinkedStatus {
+            app: linked_app(&id)?,
+            status: status
+                .map(|status| LinkedStatus::from_id(&status).ok_or(BridgeError::BadLinked))
+                .transpose()?,
+        }),
         IntentWire::StopAll {} => Ok(Intent::StopAll),
         IntentWire::CorralIdle { idle } => Ok(Intent::CorralIdle(idle)),
         IntentWire::OpenTrace { id } => Ok(Intent::OpenTrace(agent_id(id)?)),

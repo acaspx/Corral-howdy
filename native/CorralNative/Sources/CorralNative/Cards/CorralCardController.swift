@@ -197,7 +197,8 @@ public final class CorralCardController {
             }
             return
         }
-        let base = CorralCardModel(agentName: agent.name, card: cards[id], linkedApp: agent.linkedApp)
+        let base = CorralCardModel(agentName: agent.name, card: cards[id], linkedApp: agent.linkedApp,
+                                    linkedStatus: agent.linkedStatus)
         let model = base.showing(base.index(of: steps[id]))
         host.rootView = AnyView(
             CorralCardView(

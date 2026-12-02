@@ -120,6 +120,8 @@ final class PlaygroundModel: ObservableObject {
             note("hideLinked \(id)")
         case .openLinked(let id):
             note("openLinked \(id)")
+        case .setLinkedStatus(let id, let status):
+            note("setLinkedStatus \(id) \(status ?? "cleared")")
         case .stopAll:
             note("stopAll")
             for id in runs.keys { finish(id, as: .stopped) }
