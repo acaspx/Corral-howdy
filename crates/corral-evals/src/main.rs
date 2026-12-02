@@ -1,14 +1,17 @@
 //! `corral-evals`: run an eval suite and write a report.
 //!
 //! ```text
-//! corral-evals --suite gate [--scenarios DIR]... [--report out.json] [--baseline base.json]
+//! corral-evals --suite gate [--scenarios DIR]... [--recordings DIR] [--report out.json] [--baseline base.json]
 //! ```
-//! Without `--scenarios`, loads `evals/scenarios/` and `evals/safety/` (whichever exist).
+//! Without `--scenarios`, loads `evals/scenarios/` and `evals/safety/` (whichever exist). Without
+//! `--recordings`, replays the safety scenarios on the providers recorded under
+//! `crates/corral-adapters/tests/cassettes/` when that folder exists (TP-EVAL-22).
 //! Exit code 0 when the gate passes, 1 when it fails, 2 on usage or input errors
 //! (including a `--baseline` file that is missing or unreadable).
 
+use corral_evals::wire::{RECORDINGS_DIR, load_recordings};
 use corral_evals::{
-    Profiles, Report, Suite, build_report, execute_all, load_all, markdown_summary,
+    Profiles, Report, Suite, build_report, execute_all_with, load_all, markdown_summary,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,6 +22,7 @@ const DEFAULT_DIRS: [&str; 2] = ["evals/scenarios", "evals/safety"];
 struct Args {
     suite: Suite,
     scenarios: Vec<PathBuf>,
+    recordings: Option<PathBuf>,
     report: Option<PathBuf>,
     baseline: Option<PathBuf>,
 }
@@ -26,6 +30,7 @@ struct Args {
 fn parse_args() -> Result<Args, String> {
     let mut suite = None;
     let mut scenarios = Vec::new();
+    let mut recordings = None;
     let mut report = None;
     let mut baseline = None;
     let mut it = std::env::args().skip(1);
@@ -37,10 +42,11 @@ fn parse_args() -> Result<Args, String> {
                 suite = Some(Suite::parse(&v).ok_or(format!("unknown suite `{v}` (gate | full)"))?);
             }
             "--scenarios" => scenarios.push(PathBuf::from(value()?)),
+            "--recordings" => recordings = Some(PathBuf::from(value()?)),
             "--report" => report = Some(PathBuf::from(value()?)),
             "--baseline" => baseline = Some(PathBuf::from(value()?)),
             "-h" | "--help" => {
-                return Err("usage: corral-evals --suite <gate|full> [--scenarios DIR]... [--report FILE] [--baseline FILE]".into());
+                return Err("usage: corral-evals --suite <gate|full> [--scenarios DIR]... [--recordings DIR] [--report FILE] [--baseline FILE]".into());
             }
             other => return Err(format!("unknown argument `{other}`")),
         }
@@ -52,9 +58,14 @@ fn parse_args() -> Result<Args, String> {
             .filter(|p| p.is_dir())
             .collect();
     }
+    let recordings = recordings.or_else(|| {
+        let default = PathBuf::from(RECORDINGS_DIR);
+        default.is_dir().then_some(default)
+    });
     Ok(Args {
         suite: suite.ok_or("--suite is required")?,
         scenarios,
+        recordings,
         report,
         baseline,
     })
@@ -93,7 +104,31 @@ fn main() -> ExitCode {
         None => None,
     };
 
-    let outcomes = execute_all(&scenarios, &Profiles::builtin());
+    // A recordings folder that was asked for but can't be read, or holds half a provider's
+    // recordings, is an error: the gate never quietly skips the wire replay.
+    let recordings = match &args.recordings {
+        Some(dir) if !dir.is_dir() => {
+            eprintln!("{}: no recordings folder", dir.display());
+            return ExitCode::from(2);
+        }
+        Some(dir) => match load_recordings(dir) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("recordings: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => Vec::new(),
+    };
+    for r in &recordings {
+        eprintln!(
+            "corral-evals: safety scenarios also replayed on {}'s wire ({})",
+            r.provider.id(),
+            r.model
+        );
+    }
+
+    let outcomes = execute_all_with(&scenarios, &Profiles::builtin(), &recordings);
     let mut report = build_report(
         args.suite,
         outcomes.iter().map(|o| o.result.clone()).collect(),

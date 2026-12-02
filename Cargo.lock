@@ -521,6 +521,7 @@ dependencies = [
  "corral-adapters",
  "corral-core",
  "corral-policy",
+ "corral-secrets",
  "corral-tools",
  "serde",
  "serde_json",
