@@ -26,7 +26,7 @@
 //! ever blocks noticeably, the call moves to `spawn_blocking`.
 
 use crate::budget::{
-    Admission, BudgetConfig, BudgetError, RequestEstimate, RunBudget, SpendLedger,
+    Admission, BudgetConfig, BudgetError, MonthlyCap, RequestEstimate, RunBudget, SpendLedger,
 };
 use crate::clock::Clock;
 use crate::event::{
@@ -273,6 +273,63 @@ impl EventSink {
             return Err(e);
         }
         Ok(admission)
+    }
+
+    /// Begins a turn the meter can't price ahead (TP-BUD-09): an agent that makes its own model
+    /// calls and reports what it spent when the turn ends (ACP). There must be at least
+    /// `reserve_micro_usd` left under the run's cap, the agent's monthly cap and the cap for all
+    /// agents; then `model.request` is logged and nothing is held, since the turn's spend is
+    /// counted when it's reported. Without the room, the run fails `budget_hard_cap`, the refusal
+    /// is returned, and the turn must not start.
+    pub fn begin_unmetered_turn(
+        &self,
+        request: ModelRequest,
+        reserve_micro_usd: u64,
+    ) -> Result<(), SupervisorError> {
+        let mut run = self.run.lock().map_err(|_| SupervisorError::Poisoned)?;
+        let event = self.event(&run, EventBody::ModelRequest(request));
+        next(&run.state, &event)?;
+        let agent = run.agent_id.clone();
+        let run_committed = run.budget.committed();
+        let agent_committed = self.ledger.committed(&agent, event.ts);
+        let agent_cap = self.ledger.agent_cap(&agent);
+        let all_committed = self.ledger.committed_all(event.ts);
+        let all_cap = self.ledger.config().global_month_cap_micro_usd;
+        let short = |cap: u64, committed: u64| cap.saturating_sub(committed) < reserve_micro_usd;
+        let refusal = if short(run.budget.cap(), run_committed) {
+            Some(BudgetError::OverCap {
+                cap_micro_usd: run.budget.cap(),
+                committed_micro_usd: run_committed,
+                needed_micro_usd: reserve_micro_usd,
+            })
+        } else if short(agent_cap, agent_committed) {
+            Some(BudgetError::OverMonth {
+                cap: MonthlyCap::Agent,
+                cap_micro_usd: agent_cap,
+                committed_micro_usd: agent_committed,
+                needed_micro_usd: reserve_micro_usd,
+            })
+        } else if short(all_cap, all_committed) {
+            Some(BudgetError::OverMonth {
+                cap: MonthlyCap::All,
+                cap_micro_usd: all_cap,
+                committed_micro_usd: all_committed,
+                needed_micro_usd: reserve_micro_usd,
+            })
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
+            self.append(
+                &mut run,
+                EventBody::RunFailed(RunFailed {
+                    reason: FailureReason::BudgetHardCap,
+                    message: refusal.to_string(),
+                }),
+            )?;
+            return Err(refusal.into());
+        }
+        self.append(&mut run, event.body)
     }
 
     /// The user approved going past the soft limit: for the rest of the run, requests are

@@ -19,7 +19,7 @@ mod session;
 mod terminal;
 
 pub use claude_code::ClaudeCode;
-pub use driver::AcpDriver;
+pub use driver::{AcpDriver, START_ROOM_MICRO_USD};
 pub use host::{
     AcpHost, Gated, PermissionAsk, Permit, Refusing, TerminalCall, permission_tool,
     permission_tools,

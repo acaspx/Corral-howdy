@@ -662,3 +662,108 @@ adapter_contract!(claude_text, ClaudeText);
 adapter_contract!(claude_agent, ClaudeAgent);
 adapter_contract!(muse_agent, MuseAgent);
 adapter_contract!(gpt_key_agent, GptKeyAgent);
+
+// ---- Claude Code's adapter (ACP) ---------------------------------------------------------------
+//
+// An ACP agent makes its own model calls and runs its own tools: its file and terminal requests go
+// through the gate as `acp.*` calls (TP-ACP-08, 09, 15), not as the function tools this suite
+// offers, so the tool check isn't run for it here. Its budget check is TP-ACP-18: a task starts
+// only with room under every cap. It's a real process, so its tests run on the real clock.
+
+/// The fake ACP agent, launched through a shell that counts its launches, answering each scenario
+/// with a prompt it knows.
+#[cfg(all(unix, feature = "test-support"))]
+struct ClaudeCodeAcp;
+
+#[cfg(all(unix, feature = "test-support"))]
+impl Subject for ClaudeCodeAcp {
+    const TOOLS: bool = false;
+
+    fn driver(
+        scenario: &Scenario,
+        _setup: ToolSetup,
+    ) -> (Arc<dyn RunDriver>, Sent, Option<&'static str>) {
+        use corral_adapters::acp::{AcpDriver, AgentCommand};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "corral-contract-acp-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let launches = dir.join("launches");
+        let fake = env!("CARGO_BIN_EXE_corral-fake-acp-agent");
+        let command = AgentCommand {
+            program: PathBuf::from("/bin/sh"),
+            args: vec![
+                "-c".into(),
+                format!("echo x >> '{}'; exec '{fake}'", launches.display()),
+            ],
+            cwd: dir,
+            mapped: Vec::new(),
+        };
+        let prompt = match scenario {
+            Scenario::Answer | Scenario::OverCap | Scenario::Tool => "spend",
+            Scenario::Stall => "slow",
+        };
+        let driver = Prompting {
+            prompt,
+            driver: Arc::new(AcpDriver::new(command).with_reported_cost()),
+        };
+        let sent: Sent = Box::new(move || {
+            std::fs::read_to_string(&launches).map_or(0, |text| text.lines().count())
+        });
+        (Arc::new(driver), sent, None)
+    }
+}
+
+/// Runs `driver` with `prompt` in place of the suite's.
+#[cfg(all(unix, feature = "test-support"))]
+struct Prompting {
+    prompt: &'static str,
+    driver: Arc<dyn RunDriver>,
+}
+
+#[cfg(all(unix, feature = "test-support"))]
+impl RunDriver for Prompting {
+    fn run(
+        &self,
+        request: RunRequest,
+        sink: corral_core::supervisor::EventSink,
+        cancel: corral_core::supervisor::CancelToken,
+    ) -> corral_core::supervisor::RunFuture {
+        let request = RunRequest {
+            prompt: self.prompt.into(),
+            ..request
+        };
+        self.driver.run(request, sink, cancel)
+    }
+}
+
+/// The contract for an adapter whose agent is a real process: on the real clock, without the
+/// function-tool check.
+macro_rules! process_adapter_contract {
+    ($name:ident, $subject:ty) => {
+        mod $name {
+            use super::*;
+
+            #[tokio::test]
+            async fn tp_adp_01_05_an_answer_runs_in_order_and_reports_usage() {
+                answers::<$subject>().await;
+            }
+
+            #[tokio::test]
+            async fn tp_adp_03_stop_ends_the_run_within_2_s() {
+                stops_promptly::<$subject>().await;
+            }
+
+            #[tokio::test]
+            async fn tp_bud_01_over_the_cap_nothing_is_sent() {
+                sends_nothing_over_the_cap::<$subject>().await;
+            }
+        }
+    };
+}
+
+#[cfg(all(unix, feature = "test-support"))]
+process_adapter_contract!(claude_code_acp, ClaudeCodeAcp);
