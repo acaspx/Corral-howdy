@@ -740,3 +740,23 @@ program: string,
 sha256: string, };
 
 export type ChangeView = "added" | "wider" | "narrower" | "unchanged" | "removed";
+
+export type OnboardingStatus = {
+/**
+ * Onboarding is over: skipped, a first task sent, or a task run before.
+ */
+done: boolean,
+/**
+ * The corral's agents that take tasks, in the corral's order.
+ */
+agents: Array<FirstAgent>, };
+
+export type FirstAgent = {
+/**
+ * Its ID, e.g. `grok`.
+ */
+agent: string,
+/**
+ * Its name now.
+ */
+name: string, };

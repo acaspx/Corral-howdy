@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ChatGptPlan } from "./ChatGptPlan";
 import { chatgptApi as defaultPlanApi, type ChatGptApi } from "./chatgptApi";
 import { ClaudeCode } from "./ClaudeCode";
@@ -18,11 +18,14 @@ import { agentEditorApi as defaultAgentApi, type AgentEditorApi } from "./agentE
 import { providerToolsApi as defaultToolsApi, type ProviderToolsApi } from "./providerToolsApi";
 import { TraceViewer } from "./TraceViewer";
 import { tracesApi as defaultTracesApi, type TracesApi } from "./tracesApi";
+import { onboardingApi as defaultOnboardingApi, type OnboardingApi } from "./onboardingApi";
+import { Welcome } from "./Welcome";
 
 /**
  * The main window: Corral's deep-work surface (traces, agent and policy editors, spend, settings),
  * built with Glaze (ADR-016). The corral, hover cards and trace tree are native Swift
- * (docs/07-brand-and-corral-surface.md). Spend arrives in M4.
+ * (docs/07-brand-and-corral-surface.md). Spend arrives in M4. Until onboarding is done it shows
+ * the welcome flow instead (M8 item 4, TP-ONB-10); if the core can't say, the settings show.
  */
 export function App({
   keyApi = defaultKeyApi,
@@ -35,6 +38,7 @@ export function App({
   claudeCodeApi = defaultClaudeCodeApi,
   mcpApi = defaultMcpApi,
   customApi = defaultCustomApi,
+  onboardingApi = defaultOnboardingApi,
 }: {
   keyApi?: KeyApi;
   toolsApi?: ProviderToolsApi;
@@ -46,8 +50,42 @@ export function App({
   claudeCodeApi?: ClaudeCodeApi;
   mcpApi?: McpApi;
   customApi?: CustomAgentsApi;
+  onboardingApi?: OnboardingApi;
 }) {
   const [planChanges, setPlanChanges] = useState(0);
+  // null while the core is asked; settings when it can't say.
+  const [welcome, setWelcome] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    let asked: Promise<{ done: boolean }>;
+    try {
+      asked = onboardingApi.status();
+    } catch (e: unknown) {
+      asked = Promise.reject(e);
+    }
+    asked.then(
+      (status) => live && setWelcome(!status.done),
+      () => live && setWelcome(false),
+    );
+    return () => {
+      live = false;
+    };
+  }, [onboardingApi]);
+  if (welcome === null) return <main className="mx-auto w-full max-w-3xl px-6 py-10" />;
+  if (welcome) {
+    return (
+      <main className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-6 py-10">
+        <Welcome
+          onboardingApi={onboardingApi}
+          keyApi={keyApi}
+          planApi={planApi}
+          claudeCodeApi={claudeCodeApi}
+          customApi={customApi}
+          onDone={() => setWelcome(false)}
+        />
+      </main>
+    );
+  }
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-6 py-10">
       <header className="flex flex-col gap-1">

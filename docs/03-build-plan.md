@@ -221,7 +221,7 @@ Voice eval runs:
 1. Developer ID signing + notarization in CI (secrets in protected environment)
 2. Updater with signature verification; staged rollout channel (beta → stable)
 3. Homebrew cask; GitHub Releases with SBOM + artifact attestations
-4. Onboarding: first agent in < 3 min (provider pick → key → first task)
+4. Onboarding: first agent in < 3 min (provider pick → key → first task). The welcome flow ✅ 2026-12-02 (TP-ONB-01..10): until it's done, the main window shows it instead of the settings page; pick Grok, Claude, Muse Spark, GPT, Claude Code or a custom agent, connect it (each provider's key page a click away), and send a suggested first task, then watch it in the corral. Still to do: time a real first launch against the 3 minutes
 5. Docs site (from `docs/`), security review, threat-model walkthrough
 6. Release-candidate soak: 72 h dogfood with ≥ 5 agents across ≥ 3 providers
 

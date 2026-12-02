@@ -25,13 +25,14 @@ final class J0Tests: XCTestCase {
         XCTAssertTrue(element(app.descendants(matching: .any), "== %@", "Corral, empty")
             .waitForExistence(timeout: 30), "the corral starts empty")
 
-        // Settings → API keys: paste the key; the field knows it's xAI's, and Connect stores it.
+        // The welcome flow (TP-ONB-10): pick Grok, paste the key, and Connect stores it.
+        let grok = app.buttons["Grok"]
+        XCTAssertTrue(grok.waitForExistence(timeout: 30), "the welcome flow offers Grok")
+        grok.click()
         let keyField = app.secureTextFields.firstMatch
-        XCTAssertTrue(keyField.waitForExistence(timeout: 30), "the key field shows")
+        XCTAssertTrue(keyField.waitForExistence(timeout: 10), "Grok's key field shows")
         keyField.click()
         keyField.typeText(Self.key)
-        XCTAssertTrue(element(app.staticTexts, "== %@", "Looks like an xAI key.")
-            .waitForExistence(timeout: 10), "the field suggests xAI")
         let connect = app.buttons["Connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 10))
         connect.click()

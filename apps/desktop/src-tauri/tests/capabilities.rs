@@ -48,6 +48,10 @@ const MAIN_WINDOW_PERMISSIONS: &[&str] = &[
     "allow-choose-agent-manifest",
     "allow-import-agent-manifest",
     "allow-remove-custom-agent",
+    "allow-onboarding-status",
+    "allow-finish-onboarding",
+    "allow-first-task",
+    "allow-open-key-page",
 ];
 
 fn main_window_capability() -> serde_json::Value {

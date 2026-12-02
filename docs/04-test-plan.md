@@ -465,6 +465,19 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-LOGO-09** The roster carries each drop's logo path (`roster-logos-v1.json`); Swift drops a path that isn't `<abs>/logos/<provider id>.png|ico` (relative, `..`, control or bidi characters, too long) and the drop keeps its monogram
 - **TP-LOGO-10** Swift reads the logo file without following symlinks, refuses one over 1 MB, and decodes it with ImageIO as a thumbnail ≤ 256 px; a broken file is no logo and never traps
 
+### Onboarding (M8 item 4)
+Decided 2026-12-02: until onboarding is done, the main window shows a welcome flow instead of the settings page. Pick an agent (Grok, Claude, Muse Spark, GPT, Claude Code, then adding a custom agent last), connect it, give it a first task, and watch it work in the corral.
+- **TP-ONB-01** A first launch isn't onboarded and lists no agents, before and after the corral opens (`apps/desktop/src-tauri/tests/onboarding.rs`)
+- **TP-ONB-02** Once an agent connects, the corral's agents that take tasks are listed, in the corral's order; a linked drop never is (`CorralControls::takes_tasks`, `crates/corral-core/tests/corral_agents.rs`)
+- **TP-ONB-03** Skipping finishes onboarding for good (`onboarding.json`, `{"done":true}`, whole or not at all); someone who has run a task is already onboarded
+- **TP-ONB-04** The first task goes through the corral's own controls, as a drop's card sends one, and then onboarding is done; it's sent once, only to an agent in the corral, and not before the corral opens; a refused task says why and leaves onboarding open
+- **TP-ONB-05** A damaged or oversized `onboarding.json` is an error, not a guess
+- **TP-ONB-06** Each provider's key page is one fixed HTTPS URL on its own site: `console.x.ai`, `platform.claude.com/settings/keys`, `platform.openai.com/api-keys`, `dev.meta.ai`; the window names only the provider
+- **TP-ONB-07** The flow offers the six choices, adding a custom agent last, with nothing picked; picking one shows how it connects, with a link to its key page (`apps/desktop/src/Welcome.test.tsx`)
+- **TP-ONB-08** A key connects and its field clears; a key from another provider is called out and can't connect there; GPT offers the ChatGPT plan first and an OpenAI key second; Claude Code shows its adapter's setup and the Anthropic key; a custom agent shows the manifest import and every provider's keys. Once an agent is in the corral, the first task follows
+- **TP-ONB-09** The first task is filled in ("Tell me what you can do in Corral, in three lines."), editable, and asks which agent when there are several; once sent the flow says where to watch it; a refused one says why and stays
+- **TP-ONB-10** The window shows the flow until onboarding is done, and the settings page once it is, or if the core can't say; Skip setup finishes it (`apps/desktop/src/App.onboarding.test.tsx`)
+
 ### Linked apps (ADR-005)
 - **TP-LINK-01** Consumer Muse and your dot appear as linked drops with their own IDs (never an agent Corral runs); Open goes to a fixed HTTPS URL on the app's own site; nothing is linked by default
 - **TP-LINK-02** The user's choices (Muse on or off; your dot off or one of its looks) are saved in Corral's folder as plain JSON, whole or not at all; a damaged or oversized file is an error, not a guess
@@ -605,7 +618,7 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-E2E-02** Every catalog agent is a priced, scripted fake run by the real supervisor: it answers `e2e::ANSWER` after a wait long enough to watch the ring and the hover card, and is billed for it
 - **TP-E2E-03** Nothing reaches the network: ChatGPT's transport refuses every request, and logos are a fixed picture the app's checks accept
 - **TP-E2E-04** The build carries the mark the release check looks for, and says what it is when it starts
-- **TP-E2E-05** J0 on the bundled e2e app, driven by XCUITest (`native/CorralE2E`, nightly): a first launch with an empty corral; the key field suggests xAI and connects; Grok's drop shows; a click pins its card and the question is sent from its task field; the drop's ring turns; with the card closed, hovering the drop shows the run's elapsed time and spend, and the time moves on; the run finishes, the card shows the answer, and Send back makes Grok available again
+- **TP-E2E-05** J0 on the bundled e2e app, driven by XCUITest (`native/CorralE2E`, nightly): a first launch with an empty corral; the welcome flow offers Grok, and its key connects; Grok's drop shows; a click pins its card and the question is sent from its task field; the drop's ring turns; with the card closed, hovering the drop shows the run's elapsed time and spend, and the time moves on; the run finishes, the card shows the answer, and Send back makes Grok available again
 - **TP-E2E-06** J1 on the bundled e2e app (`native/CorralE2E/UITests/J1Tests.swift`, nightly): a first launch with an empty corral; the key connects and Grok drops in; the agent editor renames it Ada, and the drop takes the name; a task sent from Ada's card puts its trace column above the corral, labelled with the task, while the ring turns; when the run finishes the column folds, the card shows the answer, and Send back makes Ada available again. The e2e build's logos are a real 64 × 64 picture, so the drop shows a logo, not its monogram
 
 ### Voice

@@ -11,6 +11,7 @@ import {
   mcpApi,
   mcpServer,
   mcpViews,
+  onboardingApi,
   planApi,
   planSignedIn,
   policyApi,
@@ -64,4 +65,9 @@ export const FreshInstall: Story = {
 /** One agent's run open, its trace on show. */
 export const RunOpen: Story = {
   args: { ...MainWindow.args, tracesApi: tracesApi(undefined, { open: "run-tidy" }) },
+};
+
+/** A first launch: the welcome flow instead of the settings (TP-ONB-10). */
+export const FirstLaunch: Story = {
+  args: { keyApi: keyApi(), onboardingApi: onboardingApi() },
 };

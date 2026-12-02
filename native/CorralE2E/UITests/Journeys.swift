@@ -87,9 +87,15 @@ extension XCTestCase {
     }
 
     /// Pastes `key` into the main window's key field, waits for the field to name its provider
-    /// (`looksLike`, as in "Looks like an xAI key."), and connects it.
+    /// (`looksLike`, as in "Looks like an xAI key."), and connects it. On a first launch the window
+    /// shows the welcome flow (TP-ONB-10); this skips it for the settings page first. J0 goes
+    /// through the welcome flow itself.
     @MainActor
     func connect(key: String, looksLike: String, in app: XCUIApplication) {
+        let skip = app.buttons["Skip setup"]
+        if skip.waitForExistence(timeout: 10) {
+            skip.click()
+        }
         let keyField = app.secureTextFields.firstMatch
         XCTAssertTrue(keyField.waitForExistence(timeout: 30), "the key field shows")
         reveal(keyField, in: app)

@@ -139,3 +139,26 @@ async fn tp_view_06_controls_follow_the_agents_in_the_corral() {
         Err(ControlError::UnknownAgent(AgentId::from("grok")))
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn tp_onb_02_controls_say_which_agents_take_tasks() {
+    let sup = Supervisor::new(
+        SupervisorConfig::default(),
+        Arc::new(Done),
+        Arc::new(NullLog::default()),
+        Arc::new(ManualClock::at(1_000)),
+    );
+    let n = Arc::new(AtomicU64::new(0));
+    let controls = CorralControls::new(
+        sup,
+        [AgentId::from("grok")],
+        Arc::new(move || n.fetch_add(1, Ordering::SeqCst).to_string()),
+    );
+    assert!(controls.takes_tasks(&AgentId::from("grok")));
+    assert!(
+        !controls.takes_tasks(&AgentId::from("muse")),
+        "a linked drop never does"
+    );
+    controls.set_agents([AgentId::from("muse")]);
+    assert!(!controls.takes_tasks(&AgentId::from("grok")));
+}
