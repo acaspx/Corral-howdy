@@ -566,12 +566,15 @@ fn domain(raw: &str) -> Result<String, PolicyError> {
 /// `30m`, `90s`, `2h`: from one second to a week.
 fn parse_duration(text: &str) -> Result<Duration, PolicyError> {
     let bad = || PolicyError::BadDuration(text.to_owned());
-    let (number, unit) = text.split_at(text.len().saturating_sub(1));
-    let n: u64 = number.parse().map_err(|_| bad())?;
+    // The unit is the last character, whatever its width: the text may be anything (FZ-01).
+    let Some((at, unit)) = text.char_indices().next_back() else {
+        return Err(bad());
+    };
+    let n: u64 = text[..at].parse().map_err(|_| bad())?;
     let seconds = match unit {
-        "s" => Some(n),
-        "m" => n.checked_mul(60),
-        "h" => n.checked_mul(3600),
+        's' => Some(n),
+        'm' => n.checked_mul(60),
+        'h' => n.checked_mul(3600),
         _ => None,
     }
     .ok_or_else(bad)?;
