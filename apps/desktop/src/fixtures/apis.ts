@@ -22,6 +22,7 @@ import type { CustomAgentsApi, CustomAgentView, ManifestPreview } from "../custo
 import type { McpAgentView, McpApi, McpRemoteView, McpServerView } from "../mcpServersApi";
 import type { CorralSettingsApi } from "../corralSettingsApi";
 import type { KeyApi } from "../keys";
+import type { FirstAgent, OnboardingApi, OnboardingStatus } from "../onboardingApi";
 import type { PolicyApi } from "../policyApi";
 import type { ProviderToolsApi } from "../providerToolsApi";
 import type { TracesApi } from "../tracesApi";
@@ -570,6 +571,24 @@ export function customAgentsApi(
     choose: async () => preview,
     import: async () => [customAgent()],
     remove: async (agent) => agents.filter((a) => a.agent !== agent),
+    ...over,
+  };
+}
+
+// ---- Onboarding -----------------------------------------------------------------------------
+
+export const grokFirst: FirstAgent = { agent: "grok", name: "Grok" };
+
+/** Onboarding, starting at `status`; each call returns what the core would. */
+export function onboardingApi(
+  status: OnboardingStatus = { done: false, agents: [] },
+  over: Partial<OnboardingApi> = {},
+): OnboardingApi {
+  return {
+    status: async () => status,
+    finish: async () => ({ ...status, done: true }),
+    firstTask: async () => ({ ...status, done: true }),
+    openKeyPage: async () => {},
     ...over,
   };
 }
