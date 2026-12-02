@@ -115,3 +115,16 @@ fn fz_01_mutated_manifests_never_break_the_reader_s_promises() {
         "the mutations still reach accepted manifests ({accepted})"
     );
 }
+
+/// FZ-01's first crash (2026-12-01, after about 53 minutes): a profile's `checkpoint_timeout`
+/// ending in a two-byte character made the policy reader split it mid-character and panic.
+#[test]
+fn fz_01_a_timeout_ending_in_a_multibyte_character_is_refused_not_a_panic() {
+    const CRASH: &str = "name = \"Writer\"\nadapter = \"native\"\nprovider = \"openai\"\n\
+        model = \"gpt-5\"\npersona = \"\"\"\nYsu draft shnder 200 words.\"\"\"\n\n\
+        [policy]\nprofile = \"writer\"\n\n[profiles.writer]\nsandbox_roots = [\"~/Corral/Coriter\"]\n\
+        checkpoint_timeout = \"1\u{312}\"\non_timeout = \"cancel_run\"\nloop_limit = 0\n\
+        rules = [{ class = \"net.read.unlisted\", decision = \"deny\" }]\n\n\
+        [budget]\nmonthly_usd = 5\n";
+    assert!(!check_any(CRASH), "refused, and the reader's promises held");
+}
