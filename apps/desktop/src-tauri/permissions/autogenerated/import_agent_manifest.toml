@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-agent-manifest"
+description = "Enables the import_agent_manifest command without any pre-configured scope."
+commands.allow = ["import_agent_manifest"]
+
+[[permission]]
+identifier = "deny-import-agent-manifest"
+description = "Denies the import_agent_manifest command without any pre-configured scope."
+commands.deny = ["import_agent_manifest"]

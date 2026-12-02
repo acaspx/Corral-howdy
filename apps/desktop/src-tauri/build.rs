@@ -39,6 +39,10 @@ const COMMANDS: &[&str] = &[
     "approve_mcp_server",
     "set_mcp_tool_rule",
     "set_mcp_trusted",
+    "custom_agents",
+    "choose_agent_manifest",
+    "import_agent_manifest",
+    "remove_custom_agent",
 ];
 
 fn main() {

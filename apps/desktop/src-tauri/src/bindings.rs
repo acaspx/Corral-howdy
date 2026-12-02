@@ -5,6 +5,9 @@
 //! (`keys.ts`, `providerToolsApi.ts`), typed with these.
 
 use crate::agent_editor::{AgentEdit, AgentEditorView, ModelView, PlanState};
+use crate::agent_manifests::{
+    ChangeView, CustomAgentView, ManifestPreview, PreviewItem, PreviewServer,
+};
 use crate::agent_policies::{
     AgentPolicyEdit, AgentPolicyView, PolicyClassView, PolicyRuleChange, RuleChoice, RuleOrigin,
     TimeoutChoice,
@@ -66,6 +69,11 @@ pub fn typescript() -> String {
         McpToolView::decl(&cfg),
         McpServerForm::decl(&cfg),
         McpSecretEntry::decl(&cfg),
+        CustomAgentView::decl(&cfg),
+        ManifestPreview::decl(&cfg),
+        PreviewItem::decl(&cfg),
+        PreviewServer::decl(&cfg),
+        ChangeView::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust types by apps/desktop/src-tauri/src/bindings.rs (TP-IPC-06).\n\

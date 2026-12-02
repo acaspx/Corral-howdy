@@ -13,8 +13,10 @@
 //!   monthly cap. A monthly cap that can't be used leaves it at $0 a month.
 
 use crate::agent_manifests::{AgentManifests, ImportedAgent};
+use crate::agent_names::AgentNames;
 use corral_adapters::agent::ProviderTool;
 use corral_adapters::catalog::model_choice;
+use corral_adapters::catalog::{CliAgent, agent_for};
 use corral_adapters::manifest::Manifest;
 use corral_adapters::messages::MessagesConfig;
 use corral_adapters::responses::ResponsesConfig;
@@ -82,6 +84,17 @@ pub fn custom_cards(agents: &[ImportedAgent], connected: &[Provider]) -> Vec<Age
             name: agent.manifest.name.as_str().to_owned(),
             monogram: agent.manifest.name.monogram(),
         })
+        .collect()
+}
+
+/// The names a manifest can't take: what the corral's own agents go by now (renamed or not), and
+/// the CLI agents the user `added` (TP-MAN-09). Imported agents aren't here: importing one of
+/// their names replaces that agent, after its diff.
+pub fn taken_names(names: &AgentNames, added: &[CliAgent]) -> Vec<String> {
+    Provider::ALL
+        .into_iter()
+        .map(|provider| names.name_of(&agent_for(provider).id))
+        .chain(added.iter().map(|cli| cli.agent_card().name))
         .collect()
 }
 

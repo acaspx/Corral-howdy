@@ -36,6 +36,7 @@ pub mod e2e;
 pub mod keys;
 pub mod linked;
 pub mod logos;
+pub mod manifest_import;
 pub mod mcp_servers;
 pub mod provider_tools;
 pub mod traces;
@@ -182,6 +183,9 @@ pub fn run() {
     #[cfg(not(feature = "e2e"))]
     let (keys, checker) = (keys::Keys::system(), keys::KeyChecker::system());
     let app = tauri::Builder::default()
+        // The Open panel for an agent manifest, opened from Rust only (`manifest_import`): the
+        // window is granted none of the plugin's commands.
+        .plugin(tauri_plugin_dialog::init())
         .manage(keys)
         .manage(checker)
         .invoke_handler(tauri::generate_handler![
@@ -219,6 +223,10 @@ pub fn run() {
             mcp_servers::approve_mcp_server,
             mcp_servers::set_mcp_tool_rule,
             mcp_servers::set_mcp_trusted,
+            manifest_import::custom_agents,
+            manifest_import::choose_agent_manifest,
+            manifest_import::import_agent_manifest,
+            manifest_import::remove_custom_agent,
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, MENU_SHOW, "Show Corral", true, None::<&str>)?;

@@ -44,6 +44,10 @@ const MAIN_WINDOW_PERMISSIONS: &[&str] = &[
     "allow-add-mcp-remote",
     "allow-sign-in-mcp-remote",
     "allow-sign-out-mcp-remote",
+    "allow-custom-agents",
+    "allow-choose-agent-manifest",
+    "allow-import-agent-manifest",
+    "allow-remove-custom-agent",
 ];
 
 fn main_window_capability() -> serde_json::Value {
