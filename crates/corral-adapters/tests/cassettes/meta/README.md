@@ -5,5 +5,7 @@ replayed by `CassetteTransport` so tests never call the network (AGENTS.md rule 
 for the Responses API and the OpenAI Responses event format. Meta reports usage as tokens only, with no billed
 cost, so these carry none.
 
-Request headers are never stored, so a key can't end up here. No exchange has been recorded from the live API
-yet: a live run with a real key is still to do.
+Request headers are never stored, so a key can't end up here.
+
+`recorded/` holds real exchanges captured on a Mac with `cargo run -p corral-adapters --example record -- meta`,
+checked by `tests/recorded.rs`.

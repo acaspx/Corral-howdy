@@ -6,3 +6,6 @@ Responses event format. OpenAI reports usage as tokens with no billed cost, so t
 plan's exchanges are in `../openai-plan/`.
 
 Request headers are never stored, so a key can't end up here.
+
+`recorded/` holds real exchanges captured on a Mac with `cargo run -p corral-adapters --example record -- openai`,
+checked by `tests/recorded.rs`.
