@@ -31,6 +31,7 @@
 //! - `spend`: reports a session cost of $0.0123 (a `usage_update`, as Claude Code's adapter sends
 //!   it) and ends the turn with 1,000 input, 300 cache-read, 50 cache-write and 200 output tokens.
 //!   `spendtwice` reports $0.01 then $0.02 (a running total); `spendeur` reports its cost in EUR.
+//!   `spendmore` reports $0.01, $0.02 and $0.03, then waits like `slow`.
 //!
 //! - `meta` says the `_meta` the session was opened with; `settings` says what's in
 //!   `$CLAUDE_CONFIG_DIR/settings.json`.
@@ -322,6 +323,15 @@ fn main() {
                         agent.say("Spent");
                         agent.reply(&id, json!({"stopReason": "end_turn", "usage": {"inputTokens": 1000,
                             "outputTokens": 200, "cachedReadTokens": 300, "cachedWriteTokens": 50, "totalTokens": 1550}}));
+                    }
+                    ("spendmore", None, None) => {
+                        for amount in [0.01, 0.02, 0.03] {
+                            agent.send(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fake-1",
+                                "update": {"sessionUpdate": "usage_update", "used": 1550, "size": 200_000,
+                                    "cost": {"amount": amount, "currency": "USD"}}}}));
+                        }
+                        agent.say("Spending");
+                        waiting = Some((id, true));
                     }
                     ("switch", None, None) => {
                         agent.send(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fake-1",

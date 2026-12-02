@@ -34,8 +34,8 @@ pub struct AcpDriver {
 }
 
 /// The least room an ACP task needs under its run's cap and the monthly caps to start: a cent
-/// (TP-ACP-18). The agent makes its own model calls and reports what it spent when its turn ends,
-/// so Corral can't stop it partway on spend; it can refuse to start one with nothing left.
+/// (TP-ACP-18). The agent makes its own model calls, so Corral can't refuse one ahead; it refuses
+/// to start a task with nothing left, and stops one whose reported spend crosses a cap (TP-ACP-19).
 pub const START_ROOM_MICRO_USD: u64 = 10_000;
 
 /// How each run starts the agent.
@@ -190,8 +190,9 @@ impl AcpDriver {
     }
 
     /// The same, counting the running cost the agent reports, in USD, as the run's spend: for an
-    /// agent that bills by the token on the user's key (Claude Code). It arrives when a turn ends,
-    /// so it's counted, not enforced, mid-task (TP-ACP-17).
+    /// agent that bills by the token on the user's key (Claude Code). It's counted when the turn
+    /// ends (TP-ACP-17), and checked against the caps as it arrives: once it crosses one, the turn
+    /// is cancelled and the run fails `budget_hard_cap` (TP-ACP-19).
     #[must_use]
     pub fn with_reported_cost(mut self) -> Self {
         self.launch.reported_cost = true;
@@ -335,6 +336,8 @@ async fn drive(
     let mut text = String::new();
     // The session's latest running cost, in micro-USD.
     let mut cost: Option<u64> = None;
+    // The cap the turn's running cost crossed, if it did (TP-ACP-19).
+    let mut over: Option<String> = None;
     let turn = session.prompt_turn(&prompt);
     tokio::pin!(turn);
     let ended = loop {
@@ -351,9 +354,33 @@ async fn drive(
                     );
                     break None;
                 }
+                let was = cost;
                 note_cost(&update, &mut cost);
                 if !forward(&sink, update, &mut text) {
                     break None;
+                }
+                // A cost that counts is checked against the caps as it comes in; once one is
+                // crossed, the turn is stopped and what it spent is counted below.
+                if launch.reported_cost
+                    && cost != was
+                    && let Some(running) = cost
+                {
+                    match sink.spend_over_caps(running) {
+                        Ok(None) => {}
+                        Ok(Some(refusal)) => over = Some(refusal.to_string()),
+                        Err(e) => over = Some(format!("Corral couldn't check this run's spend, so it stopped it: {e}")),
+                    }
+                    if over.is_some() {
+                        if let Err(e) = session.cancel().await {
+                            eprintln!("corral: couldn't ask an ACP agent to cancel; stopping it: {e}");
+                        }
+                        let ended = tokio::time::timeout(grace / 2, &mut turn).await;
+                        let usage = match ended {
+                            Ok(Ok((_, usage))) => usage,
+                            Ok(Err(_)) | Err(_) => None,
+                        };
+                        break Some(Ok((StopReason::Cancelled, usage)));
+                    }
                 }
             }
             () = cancel.cancelled() => {
@@ -381,6 +408,11 @@ async fn drive(
         })
     });
     process.stop(grace / 2).await;
+    if let Some(message) = over {
+        // Its spend is counted above; the run ends on the cap it crossed.
+        fail(&sink, FailureReason::BudgetHardCap, message);
+        return;
+    }
     match ended {
         // Cancelled, or the log refused an event: the supervisor closes the run out.
         None => {}

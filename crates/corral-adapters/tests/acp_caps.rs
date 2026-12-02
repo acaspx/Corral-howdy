@@ -1,6 +1,6 @@
 //! An ACP agent's task starts only with room under its caps (TP-ACP-18; decided 2026-12-01).
-//! Claude Code makes its own model calls and reports what it spent when its turn ends, so Corral
-//! can't stop it partway on spend. It can refuse to start one: a task needs at least
+//! Claude Code makes its own model calls, so Corral can't refuse one ahead (it stops a task whose
+//! reported spend crosses a cap: TP-ACP-19). It can refuse to start one: a task needs at least
 //! `START_ROOM_MICRO_USD` left under its run's cap, its monthly cap and the cap for all agents,
 //! or the run fails `budget_hard_cap` and the agent is never launched.
 #![cfg(all(unix, feature = "test-support"))]

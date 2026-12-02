@@ -3,8 +3,8 @@
 //! When the run ends, the driver logs one `usage.reported` with the turn's tokens, cache included,
 //! and the latest running cost, so the spend shows on the agent's card and counts toward its month.
 //! Cost counts only for an agent that bills by the token (`with_reported_cost`: Claude Code on a
-//! key); one on a subscription reports tokens alone. It arrives when a task ends, so Corral can't
-//! stop a task partway on spend: the key's own limit is the backstop.
+//! key); one on a subscription reports tokens alone. Stopping a task whose running cost crosses a
+//! cap is TP-ACP-19; the key's own limit is still the backstop.
 #![cfg(all(unix, feature = "test-support"))]
 
 use corral_adapters::acp::{AcpDriver, AgentCommand, ClaudeCode, sha256_file};
