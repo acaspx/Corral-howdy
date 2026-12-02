@@ -1,0 +1,40 @@
+{
+  "description": "A real turn from Anthropic's claude-sonnet-5-5 offered fs_read, recorded by examples/record.rs.",
+  "responses": [
+    {
+      "status": 200,
+      "body": [
+        "event: message_start",
+        "data: {\"message\":{\"container\":null,\"content\":[],\"diagnostics\":null,\"id\":\"msg_011ChcVV5GiKbgfobY1bAYgp\",\"model\":\"claude-sonnet-5-5\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"cache_creation\":{\"ephemeral_1h_input_tokens\":0,\"ephemeral_5m_input_tokens\":0},\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"inference_geo\":\"global\",\"input_tokens\":416,\"output_tokens\":16,\"service_tier\":\"standard\",\"speed\":\"standard\"}},\"type\":\"message_start\"}",
+        "",
+        "event: content_block_start",
+        "data: {\"content_block\":{\"caller\":{\"type\":\"direct\"},\"id\":\"toolu_01KpR2ph3qx1p3ZpAdKiV5Zm\",\"input\":{},\"name\":\"fs_read\",\"type\":\"tool_use\"},\"index\":0,\"type\":\"content_block_start\"}",
+        "",
+        "event: ping",
+        "data: {\"type\":\"ping\"}",
+        "",
+        "event: content_block_delta",
+        "data: {\"delta\":{\"partial_json\":\"\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}",
+        "",
+        "event: content_block_delta",
+        "data: {\"delta\":{\"partial_json\":\"{\\\"path\\\"\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}",
+        "",
+        "event: content_block_delta",
+        "data: {\"delta\":{\"partial_json\":\": \\\"note\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}",
+        "",
+        "event: content_block_delta",
+        "data: {\"delta\":{\"partial_json\":\"s.md\\\"}\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}",
+        "",
+        "event: content_block_stop",
+        "data: {\"index\":0,\"type\":\"content_block_stop\"}",
+        "",
+        "event: message_delta",
+        "data: {\"delta\":{\"container\":null,\"stop_details\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"input_tokens\":416,\"output_tokens\":49,\"output_tokens_details\":{\"thinking_tokens\":0}}}",
+        "",
+        "event: message_stop",
+        "data: {\"type\":\"message_stop\"}",
+        ""
+      ]
+    }
+  ]
+}
