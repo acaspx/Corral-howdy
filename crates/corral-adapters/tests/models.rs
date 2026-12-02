@@ -24,7 +24,16 @@ fn tp_aed_02_each_provider_offers_its_priced_models_default_first() {
         ids(Provider::Anthropic),
         [CLAUDE_MODEL, "claude-opus-5-5", "claude-haiku-5-5"]
     );
-    assert!(models(Provider::OpenAi).is_empty());
+    assert_eq!(
+        ids(Provider::OpenAi),
+        [
+            "gpt-6.2-sol",
+            "gpt-6.2-astra",
+            "gpt-6.1-terra",
+            "gpt-6-luna"
+        ],
+        "GPT on an API key; on a ChatGPT plan its models are the plan's"
+    );
     assert_eq!(
         ids(Provider::Meta),
         ["muse-spark-1.3", "muse-spark-1.2", "muse-spark-1.1"]
