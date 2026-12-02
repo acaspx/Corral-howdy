@@ -265,11 +265,26 @@ pub fn run() {
                     None
                 }
             };
-            app.manage(std::sync::Arc::new(agent_editor::AgentEditor::open(
-                settings.clone(),
-                names.clone(),
-                home,
-            )));
+            // The imported agents (M5 item 5), each in `<data>/agents/custom-<name>`. A rename in
+            // the agent editor can't take one of their names (TP-AED-09).
+            let secrets = mcp_secrets();
+            let manifests = std::sync::Arc::new(agent_manifests::AgentManifests::new(
+                data.join("agents"),
+                std::sync::Arc::clone(&secrets),
+            ));
+            let imported = std::sync::Arc::clone(&manifests);
+            app.manage(std::sync::Arc::new(
+                agent_editor::AgentEditor::open(settings.clone(), names.clone(), home)
+                    .with_imported(std::sync::Arc::new(move || {
+                        imported.list().map(|agents| {
+                            agents
+                                .into_iter()
+                                .map(|agent| agent.manifest.name.as_str().to_owned())
+                                .collect()
+                        })
+                    })),
+            ));
+            app.manage(manifests);
             app.manage(settings);
             app.manage(names.clone());
             // Which provider-side tools the user turned on, for the window and the agents.
@@ -295,12 +310,6 @@ pub fn run() {
             )));
 
             // Each agent's MCP servers; the corral starts them for its agents.
-            let secrets = mcp_secrets();
-            // The imported agents (M5 item 5), each in `<data>/agents/custom-<name>`.
-            app.manage(std::sync::Arc::new(agent_manifests::AgentManifests::new(
-                data.join("agents"),
-                std::sync::Arc::clone(&secrets),
-            )));
             app.manage(std::sync::Arc::new(mcp_servers(&data, secrets)));
 
             // Claude Code, if the user added its adapter (ADR-017, TP-ACP-16).

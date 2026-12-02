@@ -126,6 +126,9 @@ pub struct AgentEdit {
 /// Told after a save, so the corral shows the agent's name.
 pub type OnChange = Box<dyn Fn() + Send + Sync>;
 
+/// The names the imported agents go by, or why they can't be read (TP-AED-09).
+pub type ImportedNames = Arc<dyn Fn() -> Result<Vec<String>, String> + Send + Sync>;
+
 /// The agent editor.
 pub struct AgentEditor {
     settings: AgentSettings,
@@ -133,6 +136,8 @@ pub struct AgentEditor {
     home: Option<PathBuf>,
     ledger: OnceLock<(Arc<SpendLedger>, Arc<dyn Clock>)>,
     on_change: OnceLock<OnChange>,
+    /// The imported agents' names, which a rename can't take.
+    imported: ImportedNames,
     /// Saves since launch, by agent; one save at a time.
     versions: Mutex<HashMap<AgentId, u64>>,
 }
@@ -146,8 +151,16 @@ impl AgentEditor {
             home,
             ledger: OnceLock::new(),
             on_change: OnceLock::new(),
+            imported: Arc::new(|| Ok(Vec::new())),
             versions: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The same, refusing a rename to a name an imported agent has: the two would share a
+    /// folder, and the imported agent's may not be there yet (TP-AED-09). Names that can't be
+    /// read refuse every rename (fail closed).
+    pub fn with_imported(self, imported: ImportedNames) -> Self {
+        Self { imported, ..self }
     }
 
     /// The running corral's ledger, which a saved cap goes into, and its clock. The first stays.
@@ -214,6 +227,7 @@ impl AgentEditor {
         };
         self.names.check(&id, name.as_ref())?;
         if let Some(name) = &name {
+            self.not_imported(name)?;
             self.folder_is_free(&id, name)?;
         }
         let on_plan = runs_on_chatgpt_plan(provider);
@@ -262,6 +276,19 @@ impl AgentEditor {
             hook();
         }
         Ok(self.view(provider, plan))
+    }
+
+    /// Refuses `name` if an imported agent has it.
+    fn not_imported(&self, name: &AgentName) -> Result<(), String> {
+        let imported = (self.imported)().map_err(|why| {
+            format!("Corral can't check the imported agents' names, so it can't rename: {why}")
+        })?;
+        match imported.iter().find(|other| name.same_as(other)) {
+            Some(other) => Err(format!(
+                "{other} is an imported agent's name. Pick another name, or remove {other} first."
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Refuses `name` for `agent` if its folder is there and isn't the agent's own: it may hold
