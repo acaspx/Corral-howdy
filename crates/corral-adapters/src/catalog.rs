@@ -54,6 +54,10 @@ pub const GROK_MODEL: &str = "grok-4.7";
 /// The model Claude's agent uses (SK-7).
 pub const CLAUDE_MODEL: &str = "claude-sonnet-5-5";
 
+/// The model GPT's agent uses on an OpenAI API key (M5 item 3). On a ChatGPT plan, its models
+/// are the plan's.
+pub const GPT_MODEL: &str = "gpt-6.2-sol";
+
 /// The model Muse Spark's agent uses on the Meta Model API (M5 item 2).
 pub const MUSE_MODEL: &str = "muse-spark-1.3";
 
@@ -99,6 +103,37 @@ const ANTHROPIC_MODELS: [ModelChoice; 3] = [
     },
 ];
 
+/// OpenAI's models on an API key (developers.openai.com pricing, checked 2026-12-01), at the
+/// standard tier: a request whose prompt is over 272,000 tokens pays double for every input
+/// token and one and a half times for every output token. Cached input costs less; metering it at
+/// the full rate never under-counts.
+const OPENAI_MODELS: [ModelChoice; 4] = [
+    ModelChoice {
+        id: GPT_MODEL,
+        name: "GPT-6.2 Sol",
+        price: Price::per_million_tokens(2_000_000, 10_000_000)
+            .with_long_prompt(272_001, 4_000_000, 15_000_000),
+    },
+    ModelChoice {
+        id: "gpt-6.2-astra",
+        name: "GPT-6.2 Astra",
+        price: Price::per_million_tokens(8_000_000, 40_000_000)
+            .with_long_prompt(272_001, 16_000_000, 60_000_000),
+    },
+    ModelChoice {
+        id: "gpt-6.1-terra",
+        name: "GPT-6.1 Terra",
+        price: Price::per_million_tokens(1_000_000, 5_000_000)
+            .with_long_prompt(272_001, 2_000_000, 7_500_000),
+    },
+    ModelChoice {
+        id: "gpt-6-luna",
+        name: "GPT-6 Luna",
+        price: Price::per_million_tokens(100_000, 500_000)
+            .with_long_prompt(272_001, 200_000, 750_000),
+    },
+];
+
 /// Muse Spark on the Meta Model API (dev.meta.ai pricing, checked 2026-12-01): every version at
 /// $1.25 per million input tokens and $4.25 per million output tokens on the standard tier,
 /// which keeps what's sent private. The contributor tier, cheaper because Meta trains on what's
@@ -121,8 +156,9 @@ const META_MODELS: [ModelChoice; 3] = [
     },
 ];
 
-/// True for a provider whose agent runs on the user's ChatGPT plan rather than a key
-/// (ADR-017): its models come from the plan, and it spends no dollars.
+/// True for a provider whose agent can run on the user's ChatGPT plan (ADR-017): while the plan
+/// is signed in, its models come from the plan and it spends no dollars; without it, it runs on
+/// the provider's API key at [`models`]' prices (M5 item 3).
 pub fn runs_on_chatgpt_plan(provider: Provider) -> bool {
     match provider {
         Provider::OpenAi => true,
@@ -137,7 +173,7 @@ pub fn models(provider: Provider) -> &'static [ModelChoice] {
         Provider::Xai => &XAI_MODELS,
         Provider::Anthropic => &ANTHROPIC_MODELS,
         Provider::Meta => &META_MODELS,
-        Provider::OpenAi => &[],
+        Provider::OpenAi => &OPENAI_MODELS,
     }
 }
 
@@ -153,7 +189,7 @@ pub fn default_model(provider: Provider) -> Option<&'static str> {
         Provider::Xai => Some(GROK_MODEL),
         Provider::Anthropic => Some(CLAUDE_MODEL),
         Provider::Meta => Some(MUSE_MODEL),
-        Provider::OpenAi => None,
+        Provider::OpenAi => Some(GPT_MODEL),
     }
 }
 

@@ -118,6 +118,25 @@ impl ResponsesConfig {
         }
     }
 
+    /// OpenAI's API on an API key (M5 item 3) with the given model, at GPT-6.2 Sol's list price:
+    /// $2 per million input tokens and $10 per million output tokens, $4 and $15 for every token of
+    /// a request whose prompt is over 272,000 tokens (checked 2026-12-01). OpenAI's usage carries
+    /// tokens and no cost, so the decoder bills them at [`Self::price`].
+    pub fn openai(model: impl Into<String>) -> Self {
+        Self {
+            provider: Provider::OpenAi,
+            base_url: "https://api.openai.com/v1".into(),
+            model: model.into(),
+            max_output_tokens: 16_384,
+            price: Price::per_million_tokens(2_000_000, 10_000_000)
+                .with_long_prompt(272_001, 4_000_000, 15_000_000),
+            max_attempts: 3,
+            idle_timeout: Duration::from_secs(300),
+            route: Route::ApiKey,
+            instructions: None,
+        }
+    }
+
     /// OpenAI's API on the user's ChatGPT plan (ADR-017): no price, since the plan's usage is
     /// what's spent, and OpenAI's plan route. The token comes from the plan's sign-in
     /// ([`crate::chatgpt::ChatGptPlan`]).
