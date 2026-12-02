@@ -217,7 +217,7 @@ Each ID maps to a test module named the same way (e.g. `tp_pol_03_unknown_class_
 - **TP-FS-10** `fs.read` (`read.local`), `fs.write` (`write.local`) and `fs.delete` (`delete.local`) carry their path as the destination, refuse bad arguments, and report refusals in plain words
 
 ### Adapters (contract suite, run for every adapter)
-The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_contract!` line per adapter runs TP-ADP-01, 02, 03, 05 and TP-BUD-01 (plus "no key in the log") for the fake agent, Grok with tools (`ResponsesAgent`), Grok text-only and Claude, against cassettes. A new adapter joins by implementing its `Subject` (how to make it answer, try a tool, stall and go over its cap). Each client also has its own tests for what only it does (`tests/xai.rs`, `tests/xai_agent.rs`, `tests/claude.rs`).
+The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_contract!` line per adapter runs TP-ADP-01, 02, 03, 05 and TP-BUD-01 (plus "no key in the log") for the fake agent, Grok with tools (`ResponsesAgent`), Grok text-only, Claude and Muse Spark with tools, against cassettes. A new adapter joins by implementing its `Subject` (how to make it answer, try a tool, stall and go over its cap). Each client also has its own tests for what only it does (`tests/xai.rs`, `tests/xai_agent.rs`, `tests/claude.rs`).
 - **TP-ADP-01** Streams `run.started` → … → exactly one terminal event
 - **TP-ADP-02** Every side effect is preceded by `policy.decided`
 - **TP-ADP-03** Cancel stops output within 2 s
@@ -226,6 +226,10 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-ADP-06** The adapter's reported `gating` level matches the tools actually sent to the provider
 - **TP-ADP-07** With default profiles, no provider request includes a vendor-executed side-effecting tool (checked against cassette request bodies)
 - **TP-ADP-08** MCP servers on an agent are never forwarded as vendor-hosted MCP tools; they go through Corral's MCP client
+- **TP-META-01** Muse Spark's models are offered at their list price on the Meta Model API's standard tier, newest first (`muse-spark-1.3` the default); the contributor tier, which Meta trains on, isn't (`crates/corral-adapters/tests/meta.rs`)
+- **TP-META-02** Muse Spark runs on the Responses client at `https://api.meta.ai/v1/responses` with the Meta key as a bearer token, `store: false` and no tools unless offered; without a key nothing is sent
+- **TP-META-03** A Responses provider that reports usage with no cost (Meta) is billed by its tokens at the model's price, rounded up; a reported cost (xAI's) is used as it is
+- **TP-META-04** A Meta key is checked by asking `https://api.meta.ai/v1/models` for its model list, like every other provider's
 - **TP-ADP-09** A tool result returned to the model is capped (16 KB of text by default) with a marker saying how much was cut; the full output stays in the trace (T30)
 - **TP-PROV-01** Provider-side tools are decided before the run: an agent is offered web search only when its policy allows `provider_tools` (Allow, not Ask, since a search can't be paused); the default denies it (`tests/claude_search.rs`)
 - **TP-PROV-02** Claude's request offers Anthropic's basic web search (`web_search_20250305`, at most 5 per turn; the newer versions run code at Anthropic) after the agent's own tools, and not when one of those already has the name
