@@ -3,8 +3,8 @@
 //! The check asks the provider for its model list: it proves the key works and spends no tokens.
 //! A refused key (401 or 403) is reported as such; anything else that goes wrong (the provider is
 //! down, rate-limited or unreachable) says it couldn't check, so a good key isn't called bad. A
-//! provider without a known check (the Meta Model API, for now) is stored unchecked, and the UI
-//! says so. Messages never quote the key; the key only travels in the request's auth header.
+//! provider without a known check would be stored unchecked, and the UI says so; every provider
+//! has one now (the Meta Model API since M5 item 2). Messages never quote the key; the key only travels in the request's auth header.
 //!
 //! Before anything is sent, two common copying mistakes are caught (TP-SETUP-06): a key's ID
 //! (`apikey_…`) and a key as a console's list shows it, with the middle left out. Either would only
@@ -92,7 +92,7 @@ pub(crate) fn models_request(
                 ("anthropic-version", "2023-06-01".to_owned()),
             ],
         )),
-        Provider::Meta => None,
+        Provider::Meta => Some(("https://api.meta.ai/v1/models", bearer())),
     }
 }
 

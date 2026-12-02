@@ -100,6 +100,24 @@ impl ResponsesConfig {
         }
     }
 
+    /// The Meta Model API (M5 item 2) with the given model, at Muse Spark's list price: $1.25
+    /// per million input tokens and $4.25 per million output tokens (checked 2026-12-01). Meta
+    /// serves the same Responses protocol; its usage carries tokens and no cost, so the decoder
+    /// bills them at [`Self::price`].
+    pub fn meta(model: impl Into<String>) -> Self {
+        Self {
+            provider: Provider::Meta,
+            base_url: "https://api.meta.ai/v1".into(),
+            model: model.into(),
+            max_output_tokens: 16_384,
+            price: Price::per_million_tokens(1_250_000, 4_250_000),
+            max_attempts: 3,
+            idle_timeout: Duration::from_secs(300),
+            route: Route::ApiKey,
+            instructions: None,
+        }
+    }
+
     /// OpenAI's API on the user's ChatGPT plan (ADR-017): no price, since the plan's usage is
     /// what's spent, and OpenAI's plan route. The token comes from the plan's sign-in
     /// ([`crate::chatgpt::ChatGptPlan`]).
@@ -155,6 +173,7 @@ impl ResponsesConfig {
 
     /// `decoder`, reading plan codes when the request is on a ChatGPT plan.
     fn for_route(&self, decoder: ResponseDecoder) -> ResponseDecoder {
+        let decoder = decoder.billed_at(self.price);
         match self.route {
             Route::ApiKey => decoder,
             Route::ChatGptPlan => decoder.on_plan(),
@@ -415,9 +434,19 @@ pub struct ResponseDecoder {
     said: String,
     /// On a ChatGPT plan: a failure mid-stream is read by its plan code, as an error reply is.
     plan: bool,
+    /// What the tokens cost when the provider reports no cost (Meta, TP-META-03).
+    price: Option<Price>,
 }
 
 impl ResponseDecoder {
+    /// The same, billing usage that comes with no cost at `price`: rounded up, never less.
+    pub fn billed_at(self, price: Price) -> Self {
+        Self {
+            price: Some(price),
+            ..self
+        }
+    }
+
     /// A decoder for a request that offered tools: function calls are kept for the agent loop.
     pub fn offering_tools() -> Self {
         Self {
@@ -541,7 +570,7 @@ impl ResponseDecoder {
                     finish_reason,
                 })];
                 if let Some(usage) = response.and_then(|r| r.get("usage")) {
-                    out.push(EventBody::UsageReported(usage_from(usage)));
+                    out.push(EventBody::UsageReported(usage_from(usage, self.price)));
                 }
                 // With calls to make, the agent loop runs them and asks again.
                 if self.calls.is_empty() {
@@ -637,12 +666,22 @@ impl ResponseDecoder {
     }
 }
 
-/// `usage` → tokens and the billed cost in micro-USD (10^4 ticks), rounded up.
-fn usage_from(usage: &Value) -> UsageReported {
-    let field = |name: &str| usage.get(name).and_then(Value::as_u64).unwrap_or(0);
+/// `usage` → tokens and the cost in micro-USD, rounded up: the billed cost when the provider
+/// reports one (xAI's `cost_in_usd_ticks`, 10^-10 USD), else the tokens at `price`.
+fn usage_from(usage: &Value, price: Option<Price>) -> UsageReported {
+    let field = |name: &str| usage.get(name).and_then(Value::as_u64);
+    let (input_tokens, output_tokens) = (
+        field("input_tokens").unwrap_or(0),
+        field("output_tokens").unwrap_or(0),
+    );
+    let cost_micro_usd = match (field("cost_in_usd_ticks"), price) {
+        (Some(ticks), _) => ticks.div_ceil(10_000),
+        (None, Some(price)) => price.cost(input_tokens, output_tokens),
+        (None, None) => 0,
+    };
     UsageReported {
-        input_tokens: field("input_tokens"),
-        output_tokens: field("output_tokens"),
-        cost_micro_usd: field("cost_in_usd_ticks").div_ceil(10_000),
+        input_tokens,
+        output_tokens,
+        cost_micro_usd,
     }
 }

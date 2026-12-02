@@ -54,6 +54,9 @@ pub const GROK_MODEL: &str = "grok-4.7";
 /// The model Claude's agent uses (SK-7).
 pub const CLAUDE_MODEL: &str = "claude-sonnet-5-5";
 
+/// The model Muse Spark's agent uses on the Meta Model API (M5 item 2).
+pub const MUSE_MODEL: &str = "muse-spark-1.3";
+
 /// A model an agent can be given, at its list price (TP-AED-02). The budget meters it at this
 /// price, so a model is offered only with one checked on the provider's pricing page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +99,28 @@ const ANTHROPIC_MODELS: [ModelChoice; 3] = [
     },
 ];
 
+/// Muse Spark on the Meta Model API (dev.meta.ai pricing, checked 2026-12-01): every version at
+/// $1.25 per million input tokens and $4.25 per million output tokens on the standard tier,
+/// which keeps what's sent private. The contributor tier, cheaper because Meta trains on what's
+/// sent, isn't offered. Cached input costs less; metering it at the full rate never under-counts.
+const META_MODELS: [ModelChoice; 3] = [
+    ModelChoice {
+        id: MUSE_MODEL,
+        name: "Muse Spark 1.3",
+        price: Price::per_million_tokens(1_250_000, 4_250_000),
+    },
+    ModelChoice {
+        id: "muse-spark-1.2",
+        name: "Muse Spark 1.2",
+        price: Price::per_million_tokens(1_250_000, 4_250_000),
+    },
+    ModelChoice {
+        id: "muse-spark-1.1",
+        name: "Muse Spark 1.1",
+        price: Price::per_million_tokens(1_250_000, 4_250_000),
+    },
+];
+
 /// True for a provider whose agent runs on the user's ChatGPT plan rather than a key
 /// (ADR-017): its models come from the plan, and it spends no dollars.
 pub fn runs_on_chatgpt_plan(provider: Provider) -> bool {
@@ -111,7 +136,8 @@ pub fn models(provider: Provider) -> &'static [ModelChoice] {
     match provider {
         Provider::Xai => &XAI_MODELS,
         Provider::Anthropic => &ANTHROPIC_MODELS,
-        Provider::OpenAi | Provider::Meta => &[],
+        Provider::Meta => &META_MODELS,
+        Provider::OpenAi => &[],
     }
 }
 
@@ -126,7 +152,8 @@ pub fn default_model(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Xai => Some(GROK_MODEL),
         Provider::Anthropic => Some(CLAUDE_MODEL),
-        Provider::OpenAi | Provider::Meta => None,
+        Provider::Meta => Some(MUSE_MODEL),
+        Provider::OpenAi => None,
     }
 }
 
