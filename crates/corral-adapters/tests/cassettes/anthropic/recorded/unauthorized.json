@@ -1,0 +1,11 @@
+{
+  "description": "A real refusal of a made-up key by Anthropic, recorded by examples/record.rs.",
+  "responses": [
+    {
+      "status": 401,
+      "body": [
+        "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"},\"request_id\":\"req_011ChcVVBaiwqV7MccGc4hUq\"}"
+      ]
+    }
+  ]
+}
