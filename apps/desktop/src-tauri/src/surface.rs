@@ -51,6 +51,7 @@ use crate::linked::{LinkedStatusStore, LinkedStore};
 use crate::logos::{LogoStore, fetch_missing};
 use crate::mcp_servers::McpServers;
 use crate::native;
+use crate::onboarding::{FirstAgent, FirstRun, Onboarding};
 use crate::prompt_bar_feed;
 use crate::provider_tools::ProviderTools;
 use crate::touch_id::{Finished, TouchIdDesk};
@@ -597,6 +598,15 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
     // The slot is empty: this is its only writer, and `start` runs once.
     if corral_slot.set(corral.clone()).is_err() {
         eprintln!("corral: the corral was already set; keeping the first");
+    }
+    // Onboarding sees the corral: its agents, whether anything ran, and the first task (M8).
+    if let Some(controls) = &corral.controls {
+        app.state::<Arc<Onboarding>>()
+            .attach(Arc::new(CorralFirstRun {
+                feed: Arc::clone(&corral.feed),
+                controls: Arc::clone(controls),
+                traces: Arc::clone(app.state::<Arc<Traces>>().inner()),
+            }));
     }
     // A rename in the agent editor shows on the agent's card at once (TP-AED-06).
     let told = corral.clone();
@@ -1457,6 +1467,42 @@ impl CorralFeed {
         {
             eprintln!("corral: couldn't tell the trace viewer to open the run: {e}");
         }
+    }
+}
+
+/// The corral as onboarding sees it (TP-ONB-*): the agents that take tasks, in the corral's
+/// order, whether a run was ever logged, and the first task through the same controls as a card.
+struct CorralFirstRun {
+    feed: Arc<CorralFeed>,
+    controls: Arc<CorralControls>,
+    traces: Arc<Traces>,
+}
+
+impl FirstRun for CorralFirstRun {
+    fn agents(&self) -> Vec<FirstAgent> {
+        self.feed
+            .bar_agents()
+            .into_iter()
+            .filter(|a| self.controls.takes_tasks(&a.agent.id))
+            .map(|a| FirstAgent {
+                agent: a.agent.id.as_str().to_owned(),
+                name: a.agent.name,
+            })
+            .collect()
+    }
+
+    fn has_runs(&self) -> Result<bool, String> {
+        self.traces.recent_runs().map(|runs| !runs.is_empty())
+    }
+
+    fn deploy(&self, agent: &str, prompt: &str) -> Result<(), String> {
+        // The run starts on the app's runtime, wherever the command was called from.
+        let handle = tauri::async_runtime::handle();
+        let _runtime = handle.inner().enter();
+        self.controls
+            .deploy(&AgentId::from(agent), prompt)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 }
 

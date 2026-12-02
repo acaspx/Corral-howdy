@@ -250,6 +250,11 @@ impl CorralControls {
         self.supervisor.phase(run)
     }
 
+    /// Whether `agent` takes tasks now: in the corral, and not a linked drop (TP-ONB-02).
+    pub fn takes_tasks(&self, agent: &AgentId) -> bool {
+        self.known(agent).is_ok()
+    }
+
     fn known(&self, agent: &AgentId) -> Result<(), ControlError> {
         let known = self
             .agents

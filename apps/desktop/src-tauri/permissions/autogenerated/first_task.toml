@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-first-task"
+description = "Enables the first_task command without any pre-configured scope."
+commands.allow = ["first_task"]
+
+[[permission]]
+identifier = "deny-first-task"
+description = "Denies the first_task command without any pre-configured scope."
+commands.deny = ["first_task"]

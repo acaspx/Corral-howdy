@@ -38,6 +38,7 @@ pub mod linked;
 pub mod logos;
 pub mod manifest_import;
 pub mod mcp_servers;
+pub mod onboarding;
 pub mod provider_tools;
 pub mod traces;
 
@@ -227,6 +228,10 @@ pub fn run() {
             manifest_import::choose_agent_manifest,
             manifest_import::import_agent_manifest,
             manifest_import::remove_custom_agent,
+            onboarding::onboarding_status,
+            onboarding::finish_onboarding,
+            onboarding::first_task,
+            onboarding::open_key_page,
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, MENU_SHOW, "Show Corral", true, None::<&str>)?;
@@ -318,6 +323,11 @@ pub fn run() {
                 eprintln!("corral: {problem}; Claude Code isn't added this time");
             }
             app.manage(std::sync::Arc::new(claude_code));
+
+            // Onboarding (M8 item 4): whether it's done; the corral attaches when it opens.
+            app.manage(std::sync::Arc::new(onboarding::Onboarding::open(
+                data.join("onboarding.json"),
+            )));
 
             // The corral, wired to the core: Grok's drop deploys through the supervisor, and every
             // logged event updates the drops and their cards (SK-6).

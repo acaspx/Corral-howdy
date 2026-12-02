@@ -43,6 +43,10 @@ const COMMANDS: &[&str] = &[
     "choose_agent_manifest",
     "import_agent_manifest",
     "remove_custom_agent",
+    "onboarding_status",
+    "finish_onboarding",
+    "first_task",
+    "open_key_page",
 ];
 
 fn main() {

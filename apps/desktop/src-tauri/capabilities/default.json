@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "Least privilege for the main window (security model T10). It may read, identify, connect (check with the provider, then save) and remove provider keys, see and switch the provider-side tools the core offers, read runs' traces and take the run a click in the corral asked to open, see each agent's policy and save one the core checked, see each agent's name, model and cap and save them once the core checked them, sign in to and out of a ChatGPT plan through the browser and open its Manage usage page (ADR-017), see whether Claude Code is added and add or remove its adapter (TP-ACP-16), see each agent's MCP servers, add one (its secrets go to the Keychain), remove or approve one, and set an MCP tool's rule or a server's trust in the agent's policy (M5 item 6), see the imported agents, have the core open the Open panel for a manifest and preview it, import a previewed manifest by its ticket and remove an imported agent (M5 item 5; none of the dialog plugin's own commands, so the window never names a path), and nothing else. Add single permissions per feature, never bundles; keep tests/capabilities.rs in step.",
+  "description": "Least privilege for the main window (security model T10). It may read, identify, connect (check with the provider, then save) and remove provider keys, see and switch the provider-side tools the core offers, read runs' traces and take the run a click in the corral asked to open, see each agent's policy and save one the core checked, see each agent's name, model and cap and save them once the core checked them, sign in to and out of a ChatGPT plan through the browser and open its Manage usage page (ADR-017), see whether Claude Code is added and add or remove its adapter (TP-ACP-16), see each agent's MCP servers, add one (its secrets go to the Keychain), remove or approve one, and set an MCP tool's rule or a server's trust in the agent's policy (M5 item 6), see the imported agents, have the core open the Open panel for a manifest and preview it, import a previewed manifest by its ticket and remove an imported agent (M5 item 5; none of the dialog plugin's own commands, so the window never names a path), see whether onboarding is done and the corral's agents, skip it, send the one first task it allows, and open a provider's fixed key page (M8 item 4), and nothing else. Add single permissions per feature, never bundles; keep tests/capabilities.rs in step.",
   "windows": [
     "main"
   ],
@@ -43,6 +43,10 @@
     "allow-custom-agents",
     "allow-choose-agent-manifest",
     "allow-import-agent-manifest",
-    "allow-remove-custom-agent"
+    "allow-remove-custom-agent",
+    "allow-onboarding-status",
+    "allow-finish-onboarding",
+    "allow-first-task",
+    "allow-open-key-page"
   ]
 }

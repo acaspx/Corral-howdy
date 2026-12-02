@@ -20,6 +20,7 @@ use crate::mcp_servers::{
     McpAgentView, McpRemoteForm, McpRemoteView, McpSecretEntry, McpServerForm, McpServerView,
     McpToolView,
 };
+use crate::onboarding::{FirstAgent, OnboardingStatus};
 use crate::provider_tools::{ProviderToolChoice, ProviderToolsView};
 use crate::traces::{RunListItem, RunListOutcome, RunTrace};
 use corral_adapters::agent::ProviderTool;
@@ -74,6 +75,8 @@ pub fn typescript() -> String {
         PreviewItem::decl(&cfg),
         PreviewServer::decl(&cfg),
         ChangeView::decl(&cfg),
+        OnboardingStatus::decl(&cfg),
+        FirstAgent::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust types by apps/desktop/src-tauri/src/bindings.rs (TP-IPC-06).\n\
