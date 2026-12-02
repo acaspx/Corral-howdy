@@ -207,8 +207,24 @@
             "defaultCapMicroUsd": 25000000,
             "folder": "~/Corral/Muse Spark",
             "maxCapMicroUsd": 100000000,
-            "model": null,
-            "models": [],
+            "model": "muse-spark-1.3",
+            "models": [
+              {
+                "id": "muse-spark-1.3",
+                "name": "Muse Spark 1.3",
+                "price": "$1.25 in and $4.25 out per million tokens"
+              },
+              {
+                "id": "muse-spark-1.2",
+                "name": "Muse Spark 1.2",
+                "price": "$1.25 in and $4.25 out per million tokens"
+              },
+              {
+                "id": "muse-spark-1.1",
+                "name": "Muse Spark 1.1",
+                "price": "$1.25 in and $4.25 out per million tokens"
+              }
+            ],
             "monthlyCapMicroUsd": null,
             "name": "Muse Spark",
             "problem": null,

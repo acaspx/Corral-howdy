@@ -85,7 +85,7 @@ fn tp_smoke_02_the_default_models_are_the_apps() {
     assert_eq!(default_model(Provider::Xai), Some(GROK_MODEL));
     assert_eq!(default_model(Provider::Anthropic), Some(CLAUDE_MODEL));
     assert_eq!(default_model(Provider::OpenAi), None);
-    assert_eq!(default_model(Provider::Meta), None);
+    assert_eq!(default_model(Provider::Meta), Some("muse-spark-1.3"));
 }
 
 #[test]

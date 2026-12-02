@@ -29,7 +29,9 @@ use crate::agent_editor::AgentEditor;
 use crate::agent_manifests::{AgentManifests, ImportedAgent};
 use crate::agent_names::AgentNames;
 use crate::agent_policies::PolicyEditor;
-use crate::agent_settings::{AgentSettings, messages_config, responses_config, seed_caps};
+use crate::agent_settings::{
+    AgentSettings, messages_config, meta_config, responses_config, seed_caps,
+};
 use crate::agent_tools::{agent_folder, allowing_provider_tools, file_tools_with};
 use crate::bridge::{
     AuthOutcome, BridgeError, Intent, NotificationRequest, PromptBarSnapshot, RosterSnapshot,
@@ -94,6 +96,8 @@ pub use crate::corral_state::{RUN_CAP_MICRO_USD, SOFT_LIMIT_MICRO_USD};
 pub const GROK_MODEL: &str = corral_adapters::catalog::GROK_MODEL;
 /// The model Claude's drop uses (SK-7): the catalog's, which the nightly live check watches.
 pub const CLAUDE_MODEL: &str = corral_adapters::catalog::CLAUDE_MODEL;
+/// The model Muse Spark's agent uses when its saved one can't be read (M5 item 2).
+pub const MUSE_MODEL: &str = corral_adapters::catalog::MUSE_MODEL;
 
 /// The linked apps the user chose, and where the choice is kept.
 struct Linked {
@@ -550,8 +554,8 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
     Ok(corral)
 }
 
-/// The supervisor: each agent's runs go to its provider (Grok and Claude on their keys, GPT on
-/// the ChatGPT plan), the event store, the $0.25 cap and the $0.10 soft limit. Tool checkpoints wait on `desk`.
+/// The supervisor: each agent's runs go to its provider (Grok, Claude and Muse Spark on their
+/// keys, GPT on the ChatGPT plan), the event store, the $0.25 cap and the $0.10 soft limit. Tool checkpoints wait on `desk`.
 fn supervisor(
     app: &AppHandle,
     feed: &Arc<CorralFeed>,
@@ -664,6 +668,15 @@ fn provider_drivers(
         );
         move || grok_agent(&app, &desk, transport.clone(), keys.clone())
     });
+    let muse = rebuilt_on_save(&editor, agent_editor, &servers, Provider::Meta, {
+        let (app, desk, transport, keys) = (
+            app.clone(),
+            Arc::clone(desk),
+            transport.clone(),
+            keys.clone(),
+        );
+        move || muse_agent(&app, &desk, transport.clone(), keys.clone())
+    });
     let claude = rebuilt_on_save(&editor, agent_editor, &servers, Provider::Anthropic, {
         let (app, desk, transport) = (app.clone(), Arc::clone(desk), transport.clone());
         move || claude_with_tools(&app, &desk, transport.clone(), keys.clone())
@@ -675,6 +688,7 @@ fn provider_drivers(
     });
     let mut drivers: HashMap<AgentId, Arc<dyn RunDriver>> = HashMap::new();
     drivers.insert(agent_for(Provider::Xai).id, grok);
+    drivers.insert(agent_for(Provider::Meta).id, muse);
     drivers.insert(agent_for(Provider::Anthropic).id, claude);
     drivers.insert(agent_for(Provider::OpenAi).id, gpt);
     // Claude Code, built for each run from the adapter added then (TP-ACP-16). Without a home or
@@ -849,6 +863,25 @@ fn grok_agent(
         Ok(tools) => Arc::new(ResponsesAgent::new(transport, keys, config, tools)),
         Err(reason) => {
             eprintln!("corral: Grok has no tools: {reason}");
+            Arc::new(ResponsesDriver::new(transport, keys, config))
+        }
+    }
+}
+
+/// Muse Spark on the Meta Model API (M5 item 2), with its file tools. Without its folder or a
+/// usable policy, it still answers, with no tools.
+fn muse_agent(
+    app: &AppHandle,
+    desk: &Arc<CheckpointDesk>,
+    transport: Arc<dyn Transport>,
+    keys: Arc<dyn SecretStore>,
+) -> Arc<dyn RunDriver> {
+    let config = agent_model(app, Provider::Meta)
+        .map_or_else(|| ResponsesConfig::meta(MUSE_MODEL), meta_config);
+    match agent_file_tools(app, desk, Provider::Meta) {
+        Ok(tools) => Arc::new(ResponsesAgent::new(transport, keys, config, tools)),
+        Err(reason) => {
+            eprintln!("corral: Muse Spark has no tools: {reason}");
             Arc::new(ResponsesDriver::new(transport, keys, config))
         }
     }

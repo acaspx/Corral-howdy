@@ -68,8 +68,9 @@ export function App({
       <TraceViewer api={tracesApi} />
       <Spend />
       <p className="type-caption text-text-2" role="status">
-        Walking skeleton: connect a key and its agent joins the corral; Grok and Claude take tasks
-        today. Right-click the corral to place it, add linked apps, or stop all agents.
+        Walking skeleton: connect a key and its agent joins the corral; Grok, Claude and Muse Spark
+        take tasks on their keys, and GPT on a ChatGPT plan. Right-click the corral to place it, add
+        linked apps, or stop all agents.
       </p>
     </main>
   );

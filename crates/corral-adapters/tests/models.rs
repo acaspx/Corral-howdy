@@ -25,7 +25,10 @@ fn tp_aed_02_each_provider_offers_its_priced_models_default_first() {
         [CLAUDE_MODEL, "claude-opus-5-5", "claude-haiku-5-5"]
     );
     assert!(models(Provider::OpenAi).is_empty());
-    assert!(models(Provider::Meta).is_empty());
+    assert_eq!(
+        ids(Provider::Meta),
+        ["muse-spark-1.3", "muse-spark-1.2", "muse-spark-1.1"]
+    );
     for provider in Provider::ALL {
         assert_eq!(
             models(provider).first().map(|m| m.id),

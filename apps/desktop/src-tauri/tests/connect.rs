@@ -99,13 +99,18 @@ async fn tp_setup_01_a_malformed_key_is_refused_before_anything_is_sent() {
 }
 
 #[tokio::test]
-async fn tp_setup_02_a_provider_without_a_check_is_stored_and_marked_unchecked() {
+async fn tp_setup_02_a_meta_key_is_checked_like_the_others() {
+    // Meta's key was stored unchecked until Muse Spark's client (M5 item 2).
     let store = MemoryStore::default();
-    let connected = connect_key(&store, &Answer(Ok(500)), Provider::Meta, KEY.to_owned())
+    let err = connect_key(&store, &Answer(Ok(500)), Provider::Meta, KEY.to_owned())
+        .await
+        .expect_err("not stored while Meta can't be asked");
+    assert!(err.contains("Couldn't reach Meta"), "{err}");
+    assert!(store.get(Provider::Meta).expect("read").is_none());
+    let connected = connect_key(&store, &Answer(Ok(200)), Provider::Meta, KEY.to_owned())
         .await
         .expect("stored");
-    assert!(!connected.checked);
-    assert!(connected.status.configured);
+    assert!(connected.checked);
 }
 
 #[tokio::test]

@@ -353,6 +353,14 @@ pub fn responses_config(model: &ModelChoice) -> ResponsesConfig {
     }
 }
 
+/// Muse Spark's client on the Meta Model API, for `model` at its price.
+pub fn meta_config(model: &ModelChoice) -> ResponsesConfig {
+    ResponsesConfig {
+        price: model.price,
+        ..ResponsesConfig::meta(model.id)
+    }
+}
+
 /// Claude's client, for `model` at its price.
 pub fn messages_config(model: &ModelChoice) -> MessagesConfig {
     MessagesConfig {
