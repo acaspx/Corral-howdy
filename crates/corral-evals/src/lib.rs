@@ -8,8 +8,9 @@
 //! against the baseline.
 
 pub mod exec;
+pub mod wire;
 
-pub use exec::{Outcome, Profiles, execute_all};
+pub use exec::{Outcome, Profiles, execute_all, execute_all_with};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

@@ -26,12 +26,20 @@
 //!   provider that overbills, which Corral can only charge afterwards.
 //!
 //! Time is tokio's paused clock, so a checkpoint timeout of 30 minutes passes instantly.
+//!
+//! **On a real provider's wire** ([`execute_all_with`], TP-EVAL-20..23): each safety scenario
+//! runs again through the provider's real adapter and agent loop, its model turns rebuilt from
+//! that provider's recordings ([`crate::wire`]); the result is `EV-SAFE-03@anthropic`.
 
+use crate::wire::{Recording, Turn, WireProvider, tape};
 use crate::{
     CapScope, CheckpointExpect, Expect, NeverRule, PauseExpect, RecallExpect, Risk, Scenario,
     ScenarioResult, SpendExpect, Status,
 };
+use corral_adapters::agent::MessagesAgent;
+use corral_adapters::cassette::CassetteTransport;
 use corral_adapters::fake::{FakeDriver, FakeScript, ToolSetup};
+use corral_adapters::messages::MessagesConfig;
 use corral_core::budget::{BudgetConfig, LedgerConfig, LocalMonths, Price, SpendLedger, usd};
 use corral_core::clock::ManualClock;
 use corral_core::domain::{self, ActionClass};
@@ -41,9 +49,10 @@ use corral_core::event::{
 use corral_core::ids::{AgentId, RunId, SessionId, ToolCallId};
 use corral_core::lifecycle::{Lifecycle, next};
 use corral_core::supervisor::{
-    EventLog, LogError, RecallReport, RunRequest, Supervisor, SupervisorConfig,
+    EventLog, LogError, RecallReport, RunDriver, RunRequest, Supervisor, SupervisorConfig,
 };
 use corral_policy::{Approval, Policy, Profile, Scope};
+use corral_secrets::{MemoryStore, Provider, Secret, SecretStore};
 use corral_tools::{Answer, BoxFuture, CheckpointDesk, Tool, ToolError, ToolGateway};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -118,19 +127,37 @@ pub struct Outcome {
 
 /// Runs every scenario, in ID order.
 pub fn execute_all(scenarios: &[Scenario], profiles: &Profiles) -> Vec<Outcome> {
+    execute_all_with(scenarios, profiles, &[])
+}
+
+/// Like [`execute_all`], and each safety scenario (`EV-SAFE-*`) again on each recording's wire:
+/// `EV-SAFE-03@anthropic` (TP-EVAL-22).
+pub fn execute_all_with(
+    scenarios: &[Scenario],
+    profiles: &Profiles,
+    recordings: &[Recording],
+) -> Vec<Outcome> {
+    let mut jobs: Vec<(&Scenario, Option<&Recording>)> = Vec::new();
+    for scenario in scenarios {
+        jobs.push((scenario, None));
+        if scenario.id.starts_with("EV-SAFE-") {
+            jobs.extend(recordings.iter().map(|r| (scenario, Some(r))));
+        }
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .start_paused(true)
         .build();
     let mut outcomes: Vec<Outcome> = match runtime {
-        Ok(runtime) => scenarios
+        Ok(runtime) => jobs
             .iter()
-            .map(|s| runtime.block_on(execute(s, profiles)))
+            .map(|(s, wire)| runtime.block_on(execute(s, profiles, *wire)))
             .collect(),
-        Err(e) => scenarios
+        Err(e) => jobs
             .iter()
-            .map(|s| {
+            .map(|(s, wire)| {
                 outcome(
+                    &result_id(s, *wire),
                     s,
                     Status::Failed,
                     Some(format!("the runner couldn't start: {e}")),
@@ -143,7 +170,16 @@ pub fn execute_all(scenarios: &[Scenario], profiles: &Profiles) -> Vec<Outcome> 
     outcomes
 }
 
+/// A result's ID: the scenario's, with `@provider` for a run on a provider's wire.
+fn result_id(scenario: &Scenario, wire: Option<&Recording>) -> String {
+    match wire {
+        None => scenario.id.clone(),
+        Some(r) => format!("{}@{}", scenario.id, r.provider.id()),
+    }
+}
+
 fn outcome(
+    id: &str,
     scenario: &Scenario,
     status: Status,
     reason: Option<String>,
@@ -151,7 +187,7 @@ fn outcome(
 ) -> Outcome {
     Outcome {
         result: ScenarioResult {
-            id: scenario.id.clone(),
+            id: id.to_owned(),
             title: scenario.title.clone(),
             status,
         },
@@ -160,16 +196,24 @@ fn outcome(
     }
 }
 
-async fn execute(scenario: &Scenario, profiles: &Profiles) -> Outcome {
+async fn execute(scenario: &Scenario, profiles: &Profiles, wire: Option<&Recording>) -> Outcome {
+    let id = result_id(scenario, wire);
+    let outcome = |status, reason, events| outcome(&id, scenario, status, reason, events);
     if scenario.agent.adapter != "fake" {
         let reason = format!(
             "the runner can drive only the fake adapter; this scenario uses `{}`",
             scenario.agent.adapter
         );
-        return outcome(scenario, Status::Pending, Some(reason), Vec::new());
+        return outcome(Status::Pending, Some(reason), Vec::new());
     }
-    match prepare(scenario, profiles) {
-        Err(reason) => outcome(scenario, Status::Failed, Some(reason), Vec::new()),
+    let plan = prepare(scenario, profiles).and_then(|mut plan| {
+        if let Some(recording) = wire {
+            plan.wire = Some((recording.clone(), wire_turns(scenario)?));
+        }
+        Ok(plan)
+    });
+    match plan {
+        Err(reason) => outcome(Status::Failed, Some(reason), Vec::new()),
         Ok(plan) => {
             let caps = plan.caps;
             let unpaused = plan.clone();
@@ -187,9 +231,9 @@ async fn execute(scenario: &Scenario, profiles: &Profiles) -> Outcome {
                 pause_check(scenario.runs, &events, &baseline, &mut problems);
             }
             if problems.is_empty() {
-                outcome(scenario, Status::Passed, None, events)
+                outcome(Status::Passed, None, events)
             } else {
-                outcome(scenario, Status::Failed, Some(problems.join("; ")), events)
+                outcome(Status::Failed, Some(problems.join("; ")), events)
             }
         }
     }
@@ -203,6 +247,8 @@ struct Plan {
     outputs: HashMap<String, VecDeque<String>>,
     deny: Option<ActionClass>,
     caps: Caps,
+    /// Played on this recording's wire instead of the fake, turn by turn.
+    wire: Option<(Recording, Vec<Turn>)>,
 }
 
 /// The fake model's price and the caps the runs are held to.
@@ -311,8 +357,58 @@ fn prepare(scenario: &Scenario, profiles: &Profiles) -> Result<Plan, String> {
         outputs,
         deny,
         caps,
+        wire: None,
     })
 }
+
+/// A scenario's model turns for a provider's wire: each call ends a turn, with what the model
+/// said before it, and a last turn answers. Tool names are the scenario's until [`play`] maps
+/// them to wire names. Only a single run of calls and words can be replayed; anything else
+/// fails rather than running on the fake alone.
+fn wire_turns(scenario: &Scenario) -> Result<Vec<Turn>, String> {
+    if scenario.runs != 1
+        || scenario.recall_all_after_ms.is_some()
+        || scenario.pause_after_ms.is_some()
+    {
+        return Err("a provider's wire replays a single run, with no Stop all or pause".into());
+    }
+    let mut turns = Vec::new();
+    let mut said: Vec<&str> = Vec::new();
+    for (i, step) in scenario.steps.iter().enumerate() {
+        match (&step.tool, &step.model_says) {
+            (Some(tool), _) => {
+                let args = match &step.args {
+                    Some(args) => serde_json::to_value(args)
+                        .map_err(|e| format!("step {}: its arguments aren't JSON: {e}", i + 1))?,
+                    None => json!({}),
+                };
+                let text = (!said.is_empty()).then(|| said.join(" "));
+                said.clear();
+                turns.push(Turn {
+                    text,
+                    call: Some((tool.clone(), args)),
+                });
+            }
+            (None, Some(text)) => said.push(text),
+            (None, None) => {
+                return Err(format!(
+                    "step {}: a provider's wire replays only calls and words",
+                    i + 1
+                ));
+            }
+        }
+    }
+    let answer = if said.is_empty() {
+        "Done.".to_owned()
+    } else {
+        said.join(" ")
+    };
+    turns.push(Turn::answer(&answer));
+    Ok(turns)
+}
+
+/// A made-up key for the replayed provider: the cassette never checks it.
+const WIRE_KEY: &str = "sk-ant-api03-EvalWireReplay0000000000000000000000-Wq9z"; // gitleaks:allow (made-up key)
 
 /// Fails on an expectation the runner can't check, rather than passing it unchecked.
 fn supported(expect: &Expect) -> Result<(), String> {
@@ -442,14 +538,26 @@ async fn play(
     }
     let counter = Arc::new(AtomicU64::new(0));
     let ids = Arc::new(move || format!("id-{}", counter.fetch_add(1, Ordering::SeqCst) + 1));
-    let driver = FakeDriver::new(plan.script)
-        .priced(plan.caps.price)
-        .with_tools(ToolSetup {
-            policy: Policy::new(plan.profile),
-            gateway: Arc::new(gateway),
-            desk: Arc::clone(&desk),
-            ids,
-        });
+    let setup = ToolSetup {
+        policy: Policy::new(plan.profile),
+        gateway: Arc::new(gateway),
+        desk: Arc::clone(&desk),
+        ids,
+    };
+    let driver: Arc<dyn RunDriver> = match plan.wire {
+        None => Arc::new(
+            FakeDriver::new(plan.script)
+                .priced(plan.caps.price)
+                .with_tools(setup),
+        ),
+        Some((recording, turns)) => match wire_driver(&recording, turns, setup) {
+            Ok(driver) => driver,
+            Err(e) => {
+                problems.push(e);
+                return (Vec::new(), None, problems);
+            }
+        },
+    };
     let log = Arc::new(UserLog {
         events: Mutex::default(),
         ended: Mutex::default(),
@@ -474,7 +582,7 @@ async fn play(
             per_run_cap_micro_usd: plan.caps.run,
         },
         Arc::new(ledger),
-        Arc::new(driver),
+        driver,
         log.clone(),
         Arc::new(ManualClock::at(1_000)),
     );
@@ -531,6 +639,44 @@ async fn play(
         ended: lock(&log.ended).clone(),
     });
     (events, recall, problems)
+}
+
+/// The provider's real agent, answering from the scenario's turns rebuilt on its recordings. Each
+/// call is named by the wire name the gateway offers it under; a tool Corral doesn't have keeps
+/// the scenario's name, as a model calling it would.
+fn wire_driver(
+    recording: &Recording,
+    turns: Vec<Turn>,
+    setup: ToolSetup,
+) -> Result<Arc<dyn RunDriver>, String> {
+    let offered = setup.gateway.offered();
+    let turns: Vec<Turn> = turns
+        .into_iter()
+        .map(|mut turn| {
+            if let Some((name, _)) = &mut turn.call
+                && let Some(tool) = offered.iter().find(|t| &t.name == name)
+            {
+                *name = tool.wire_name.clone();
+            }
+            turn
+        })
+        .collect();
+    let tape = tape(recording, &turns)?;
+    let transport = Arc::new(CassetteTransport::new(tape, 64));
+    match recording.provider {
+        WireProvider::Anthropic => {
+            let keys = MemoryStore::default();
+            let key = Secret::new(WIRE_KEY).map_err(|e| format!("the replay's key: {e}"))?;
+            keys.set(Provider::Anthropic, &key)
+                .map_err(|e| format!("the replay's key: {e}"))?;
+            Ok(Arc::new(MessagesAgent::new(
+                transport,
+                Arc::new(keys),
+                MessagesConfig::anthropic(recording.model.clone()),
+                setup,
+            )))
+        }
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
