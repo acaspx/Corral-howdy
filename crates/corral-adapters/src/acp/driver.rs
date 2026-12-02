@@ -34,8 +34,8 @@ pub struct AcpDriver {
 }
 
 /// The least room an ACP task needs under its run's cap and the monthly caps to start: a cent
-/// (TP-ACP-18). The agent makes its own model calls and reports what it spent when its turn ends,
-/// so Corral can't stop it partway on spend; it can refuse to start one with nothing left.
+/// (TP-ACP-18). The agent makes its own model calls, so Corral can't refuse one ahead; it refuses
+/// to start a task with nothing left, and stops one whose reported spend crosses a cap (TP-ACP-19).
 pub const START_ROOM_MICRO_USD: u64 = 10_000;
 
 /// How each run starts the agent.
@@ -190,8 +190,9 @@ impl AcpDriver {
     }
 
     /// The same, counting the running cost the agent reports, in USD, as the run's spend: for an
-    /// agent that bills by the token on the user's key (Claude Code). It arrives when a turn ends,
-    /// so it's counted, not enforced, mid-task (TP-ACP-17).
+    /// agent that bills by the token on the user's key (Claude Code). It's counted when the turn
+    /// ends (TP-ACP-17), and checked against the caps as it arrives: once it crosses one, the turn
+    /// is cancelled and the run fails `budget_hard_cap` (TP-ACP-19).
     #[must_use]
     pub fn with_reported_cost(mut self) -> Self {
         self.launch.reported_cost = true;
