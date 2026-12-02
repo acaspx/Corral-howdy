@@ -398,6 +398,9 @@ async fn recorded_xai_cassettes_replay_cleanly() {
             assert!(kinds.contains(&"usage.reported"), "{name}: {kinds:?}");
         } else if name.starts_with("unauthorized") {
             assert_eq!(failure(&h).reason, FailureReason::Provider, "{name}");
+        } else if name.starts_with("tool-call") {
+            // A turn offered a tool, from examples/record.rs: `tests/recorded.rs` checks it.
+            continue;
         } else {
             panic!("unexpected recorded cassette {name}");
         }
