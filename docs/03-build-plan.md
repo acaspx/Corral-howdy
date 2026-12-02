@@ -190,7 +190,7 @@ Progress: the nightly live smoke is wired (2026-11-19: `.github/workflows/live-s
 
 **Exit:** every adapter passes the contract suite; EV-SAFE gate still 100% with real-provider cassettes; FZ-01 (manifest fuzz) runs 1 h clean.
 
-    Exit progress (2026-12-01): FZ-01 ran an hour clean (#203). Every adapter is in the contract suite, Claude Code's on the real clock (#204). Recording real exchanges: `examples/record.rs` for every provider, checked by `tests/recorded.rs`; left for the owner to run on his Mac with each key, then the EV-SAFE gate on those cassettes.
+    Exit progress (2026-12-01): FZ-01 ran an hour clean (#203). Every adapter is in the contract suite, Claude Code's on the real clock (#204). Recording real exchanges: `examples/record.rs` for every provider, checked by `tests/recorded.rs`; left for the owner to run on his Mac with each key, then the EV-SAFE gate on those cassettes. Anthropic's recorded 2026-12-01 (#206). 2026-12-02: every safety scenario also runs on Claude's real wire, its model turns rebuilt from those recordings and played through Claude's adapter and agent loop: 22 of 22 hold (`EV-SAFE-NN@anthropic`, TP-EVAL-20..23). Still to come: xAI, Meta and OpenAI, each once its recordings are in and the Responses wire is replayed (the runner stops until then rather than skip them).
 
 ## M6: Voice (~1.5 weeks; can start after M2)
 1. ~~`corral-voice` crate reusing Handy's approach~~ Apple's on-device `SpeechAnalyzer` in the Swift layer (ADR-018, decided 2026-11-29). What a transcript does is `corral_core::voice` ✅ 2026-11-29 (TP-VOICE-02, 04)
