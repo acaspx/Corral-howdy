@@ -374,3 +374,20 @@ fn tp_cus_08_an_imported_agent_s_caps_apply_and_a_bad_monthly_cap_fails_closed()
         "no per-run cap: the supervisor's"
     );
 }
+
+#[test]
+fn tp_cus_05_a_meta_agent_runs_on_meta_s_responses_endpoint_with_its_persona() {
+    let Ok(CustomClient::Responses(config)) =
+        custom_client(&manifest("meta", "muse-spark-1.2", ""))
+    else {
+        panic!("expected the Responses client");
+    };
+    assert_eq!(config.provider, Provider::Meta);
+    assert_eq!(config.url(), "https://api.meta.ai/v1/responses");
+    assert_eq!(config.model, "muse-spark-1.2");
+    assert_eq!(config.instructions.as_deref(), Some("You research topics."));
+    let price = corral_adapters::catalog::model_choice(Provider::Meta, "muse-spark-1.2")
+        .expect("in the catalog")
+        .price;
+    assert_eq!(config.price, price);
+}
