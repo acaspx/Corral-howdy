@@ -335,6 +335,8 @@ async fn drive(
     let mut text = String::new();
     // The session's latest running cost, in micro-USD.
     let mut cost: Option<u64> = None;
+    // The cap the turn's running cost crossed, if it did (TP-ACP-19).
+    let mut over: Option<String> = None;
     let turn = session.prompt_turn(&prompt);
     tokio::pin!(turn);
     let ended = loop {
@@ -351,9 +353,33 @@ async fn drive(
                     );
                     break None;
                 }
+                let was = cost;
                 note_cost(&update, &mut cost);
                 if !forward(&sink, update, &mut text) {
                     break None;
+                }
+                // A cost that counts is checked against the caps as it comes in; once one is
+                // crossed, the turn is stopped and what it spent is counted below.
+                if launch.reported_cost
+                    && cost != was
+                    && let Some(running) = cost
+                {
+                    match sink.spend_over_caps(running) {
+                        Ok(None) => {}
+                        Ok(Some(refusal)) => over = Some(refusal.to_string()),
+                        Err(e) => over = Some(format!("Corral couldn't check this run's spend, so it stopped it: {e}")),
+                    }
+                    if over.is_some() {
+                        if let Err(e) = session.cancel().await {
+                            eprintln!("corral: couldn't ask an ACP agent to cancel; stopping it: {e}");
+                        }
+                        let ended = tokio::time::timeout(grace / 2, &mut turn).await;
+                        let usage = match ended {
+                            Ok(Ok((_, usage))) => usage,
+                            Ok(Err(_)) | Err(_) => None,
+                        };
+                        break Some(Ok((StopReason::Cancelled, usage)));
+                    }
                 }
             }
             () = cancel.cancelled() => {
@@ -381,6 +407,11 @@ async fn drive(
         })
     });
     process.stop(grace / 2).await;
+    if let Some(message) = over {
+        // Its spend is counted above; the run ends on the cap it crossed.
+        fail(&sink, FailureReason::BudgetHardCap, message);
+        return;
+    }
     match ended {
         // Cancelled, or the log refused an event: the supervisor closes the run out.
         None => {}
