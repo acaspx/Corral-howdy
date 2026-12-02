@@ -332,6 +332,54 @@ impl EventSink {
         self.append(&mut run, event.body)
     }
 
+    /// Whether a turn that has spent `running_micro_usd` so far, by its own report, has crossed
+    /// the run's cap, the agent's monthly cap or the cap for all agents (TP-BUD-10): the cap it
+    /// crossed, or `None`. For a driver that's told its turn's running cost (ACP) and must stop the
+    /// turn once it's over. Asking changes nothing: nothing is logged, held or spent.
+    pub fn spend_over_caps(
+        &self,
+        running_micro_usd: u64,
+    ) -> Result<Option<BudgetError>, SupervisorError> {
+        let run = self.run.lock().map_err(|_| SupervisorError::Poisoned)?;
+        let now = self.clock.now_ms();
+        let run_total = run.budget.committed().saturating_add(running_micro_usd);
+        if run_total > run.budget.cap() {
+            return Ok(Some(BudgetError::OverCap {
+                cap_micro_usd: run.budget.cap(),
+                committed_micro_usd: run_total,
+                needed_micro_usd: 0,
+            }));
+        }
+        let agent = &run.agent_id;
+        let agent_total = self
+            .ledger
+            .committed(agent, now)
+            .saturating_add(running_micro_usd);
+        let agent_cap = self.ledger.agent_cap(agent);
+        if agent_total > agent_cap {
+            return Ok(Some(BudgetError::OverMonth {
+                cap: MonthlyCap::Agent,
+                cap_micro_usd: agent_cap,
+                committed_micro_usd: agent_total,
+                needed_micro_usd: 0,
+            }));
+        }
+        let all_total = self
+            .ledger
+            .committed_all(now)
+            .saturating_add(running_micro_usd);
+        let all_cap = self.ledger.config().global_month_cap_micro_usd;
+        if all_total > all_cap {
+            return Ok(Some(BudgetError::OverMonth {
+                cap: MonthlyCap::All,
+                cap_micro_usd: all_cap,
+                committed_micro_usd: all_total,
+                needed_micro_usd: 0,
+            }));
+        }
+        Ok(None)
+    }
+
     /// The user approved going past the soft limit: for the rest of the run, requests are
     /// admitted up to the hard cap. Nothing changes for a run without a soft limit.
     pub fn raise_to_cap(&self) -> Result<(), SupervisorError> {
