@@ -12,3 +12,6 @@ Thinking signatures are replaced with `<redacted>`.
 Request headers are never stored, so a key can't end up here. Tests check what Corral sends (the
 `x-api-key` header name, `anthropic-version`, and a body with no tools) against the transport's
 in-memory record instead.
+
+`recorded/` holds real exchanges captured on a Mac with `cargo run -p corral-adapters --example record -- anthropic`,
+checked by `tests/recorded.rs`.

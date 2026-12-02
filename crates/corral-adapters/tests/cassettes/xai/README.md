@@ -9,7 +9,8 @@ Request headers are never stored, so a key can't end up here. Tests check the re
 Corral sends (TP-SKEL-02: no tools) against the transport's in-memory record instead.
 
 - The top-level files are hand-written from xAI's docs and the OpenAI Responses event format.
-- `recorded/` holds real exchanges captured by `cargo run -p corral-adapters --example record_xai`
+- `recorded/` holds real exchanges captured by `cargo run -p corral-adapters --example record -- xai`
+  (or the older `record_xai`)
   on a Mac with a key in the Keychain. Reasoning `encrypted_content` is replaced with
   `<redacted>`. The same contract tests run over both sets, which catches drift between the docs
   and what xAI actually sends.

@@ -1,4 +1,6 @@
 //! Records real xAI exchanges as cassettes and checks the decoder against them (SK-4, Option B).
+//! `examples/record.rs` does this for every provider, a tool turn included; this one stays for
+//! the walking skeleton's history.
 //!
 //! Run on a Mac with an xAI key saved in Corral (the "xAI API key" form):
 //!

@@ -190,6 +190,8 @@ Progress: the nightly live smoke is wired (2026-11-19: `.github/workflows/live-s
 
 **Exit:** every adapter passes the contract suite; EV-SAFE gate still 100% with real-provider cassettes; FZ-01 (manifest fuzz) runs 1 h clean.
 
+    Exit progress (2026-12-01): FZ-01 ran an hour clean (#203). Every adapter is in the contract suite, Claude Code's on the real clock (#204). Recording real exchanges: `examples/record.rs` for every provider, checked by `tests/recorded.rs`; left for the owner to run on his Mac with each key, then the EV-SAFE gate on those cassettes.
+
 ## M6: Voice (~1.5 weeks; can start after M2)
 1. ~~`corral-voice` crate reusing Handy's approach~~ Apple's on-device `SpeechAnalyzer` in the Swift layer (ADR-018, decided 2026-11-29). What a transcript does is `corral_core::voice` ✅ 2026-11-29 (TP-VOICE-02, 04)
 2. Push-to-talk hotkey → transcript in prompt bar (edit before send by default). The bar's mic button, held to talk, puts the words in the bar at the cursor, unsent; the indicator is on from the press until capture stops ✅ 2026-11-30 (TP-VOICE-01, 03; `CorralVoiceSession`, `CorralAppleSpeech`). Holding the talk shortcut (⌃⌥V by default, chosen from the corral's right-click menu) works from any app with the bar open or closed: the bar opens listening ✅ 2026-11-30 (`CorralTalkKey`). Still to do: the `com.apple.security.device.audio-input` entitlement once M8 signs with the hardened runtime
