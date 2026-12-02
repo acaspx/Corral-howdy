@@ -30,7 +30,7 @@ use crate::agent_manifests::{AgentManifests, ImportedAgent};
 use crate::agent_names::AgentNames;
 use crate::agent_policies::PolicyEditor;
 use crate::agent_settings::{
-    AgentSettings, messages_config, meta_config, responses_config, seed_caps,
+    AgentSettings, messages_config, meta_config, openai_config, responses_config, seed_caps,
 };
 use crate::agent_tools::{agent_folder, allowing_provider_tools, file_tools_with};
 use crate::bridge::{
@@ -96,6 +96,8 @@ pub use crate::corral_state::{RUN_CAP_MICRO_USD, SOFT_LIMIT_MICRO_USD};
 pub const GROK_MODEL: &str = corral_adapters::catalog::GROK_MODEL;
 /// The model Claude's drop uses (SK-7): the catalog's, which the nightly live check watches.
 pub const CLAUDE_MODEL: &str = corral_adapters::catalog::CLAUDE_MODEL;
+/// The model GPT uses on the OpenAI API key when its saved one can't be read (M5 item 3).
+pub const GPT_MODEL: &str = corral_adapters::catalog::GPT_MODEL;
 /// The model Muse Spark's agent uses when its saved one can't be read (M5 item 2).
 pub const MUSE_MODEL: &str = corral_adapters::catalog::MUSE_MODEL;
 
@@ -555,7 +557,7 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
 }
 
 /// The supervisor: each agent's runs go to its provider (Grok, Claude and Muse Spark on their
-/// keys, GPT on the ChatGPT plan), the event store, the $0.25 cap and the $0.10 soft limit. Tool checkpoints wait on `desk`.
+/// keys, GPT on the ChatGPT plan or else its key), the event store, the $0.25 cap and the $0.10 soft limit. Tool checkpoints wait on `desk`.
 fn supervisor(
     app: &AppHandle,
     feed: &Arc<CorralFeed>,
@@ -684,7 +686,16 @@ fn provider_drivers(
     let gpt = rebuilt_on_save(&editor, agent_editor, &servers, Provider::OpenAi, {
         let (app, desk) = (app.clone(), Arc::clone(desk));
         let plan = Arc::clone(app.state::<Arc<ChatGptSignIn>>().plan());
-        move || gpt_agent(&app, &desk, transport.clone(), Arc::clone(&plan))
+        let keys = app.state::<Keys>().0.clone();
+        move || {
+            gpt_on_plan_or_key(
+                &app,
+                &desk,
+                transport.clone(),
+                Arc::clone(&plan),
+                keys.clone(),
+            )
+        }
     });
     let mut drivers: HashMap<AgentId, Arc<dyn RunDriver>> = HashMap::new();
     drivers.insert(agent_for(Provider::Xai).id, grok);
@@ -882,6 +893,44 @@ fn muse_agent(
         Ok(tools) => Arc::new(ResponsesAgent::new(transport, keys, config, tools)),
         Err(reason) => {
             eprintln!("corral: Muse Spark has no tools: {reason}");
+            Arc::new(ResponsesDriver::new(transport, keys, config))
+        }
+    }
+}
+
+/// GPT on the ChatGPT plan while it's signed in, else on the OpenAI API key (M5 item 3,
+/// TP-GPTKEY-05): each run goes by the sign-in as it is when the run starts. A plan sign-in that
+/// can't be read counts as signed out; the key's run then needs the key, and is capped.
+fn gpt_on_plan_or_key(
+    app: &AppHandle,
+    desk: &Arc<CheckpointDesk>,
+    transport: Arc<dyn Transport>,
+    plan: Arc<ChatGptPlan>,
+    keys: Arc<dyn SecretStore>,
+) -> Arc<dyn RunDriver> {
+    let on_plan = gpt_agent(app, desk, transport.clone(), Arc::clone(&plan));
+    let on_key = gpt_on_key(app, desk, transport, keys);
+    Arc::new(Switched::new(
+        on_plan,
+        on_key,
+        Arc::new(move || crate::chatgpt_signin::plan_signed_in(&plan)),
+    ))
+}
+
+/// GPT on the OpenAI API key through Corral's own loop (M5 item 3), with its file tools. Without
+/// its folder or a usable policy, it still answers, with no tools.
+fn gpt_on_key(
+    app: &AppHandle,
+    desk: &Arc<CheckpointDesk>,
+    transport: Arc<dyn Transport>,
+    keys: Arc<dyn SecretStore>,
+) -> Arc<dyn RunDriver> {
+    let config = agent_model(app, Provider::OpenAi)
+        .map_or_else(|| ResponsesConfig::openai(GPT_MODEL), openai_config);
+    match agent_file_tools(app, desk, Provider::OpenAi) {
+        Ok(tools) => Arc::new(ResponsesAgent::new(transport, keys, config, tools)),
+        Err(reason) => {
+            eprintln!("corral: GPT on the key has no tools: {reason}");
             Arc::new(ResponsesDriver::new(transport, keys, config))
         }
     }

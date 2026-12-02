@@ -10,9 +10,11 @@
 //!   [`MAX_SETTINGS_FILE_BYTES`], not the format, an unknown key, a model Corral doesn't offer that
 //!   agent) is an error naming the file, never the defaults. At launch that agent's monthly cap
 //!   is then $0 ([`seed_caps`]), so a broken file never quietly raises a cap the user lowered.
-//! - **GPT's model is its ChatGPT plan's** (TP-SUB-08): the plan's slug, kept as text and only
-//!   checked to be a plain one ([`AgentSettings::plan_model`]), since the plan's list is fetched
-//!   at run time.
+//! - **GPT keeps a model for each way it runs.** On the ChatGPT plan (TP-SUB-08): the plan's
+//!   slug in `model`, kept as text and only checked to be a plain one
+//!   ([`AgentSettings::plan_model`]), since the plan's list is fetched at run time. On an OpenAI
+//!   API key (M5 item 3, TP-GPTKEY-03): one of the priced models in `key_model`, which
+//!   [`AgentSettings::load`] gives. Saving either keeps the other.
 //! - **Plain names only.** An agent ID that isn't letters, digits, `-` and `_` is refused, so a
 //!   path never leaves the folder.
 
@@ -38,7 +40,7 @@ const MAX_ID_CHARS: usize = 64;
 /// One agent's settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentSetup {
-    /// The model it uses; none for an agent whose provider has no client yet.
+    /// The model it uses on its API key; none for an agent whose provider has no client yet.
     pub model: Option<&'static ModelChoice>,
     /// Its own monthly cap, or `None` for the default.
     pub monthly_cap_micro_usd: Option<u64>,
@@ -52,6 +54,9 @@ struct SetupFile {
     name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
+    /// For an agent that can run on a ChatGPT plan: its model on the provider's API key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     monthly_cap_micro_usd: Option<u64>,
 }
@@ -76,14 +81,25 @@ impl AgentSettings {
             return Ok(defaults(agent));
         };
         let fail = |why: String| format!("{}: {why}", path.display());
-        let model = match file.model {
-            None => defaults(agent).model,
-            // Its model is the plan's, kept as text (`plan_model`), not one of the priced table's.
-            Some(id) if on_plan(agent) => {
-                plan_slug(agent, &id).map_err(fail)?;
-                None
+        let model = if on_plan(agent) {
+            // `model` is the plan's, kept as text (`plan_model`); the key's is `key_model`.
+            if let Some(id) = &file.model {
+                plan_slug(agent, id).map_err(fail)?;
             }
-            Some(id) => Some(offered(agent, &id).map_err(fail)?),
+            match file.key_model {
+                None => defaults(agent).model,
+                Some(id) => Some(offered(agent, &id).map_err(fail)?),
+            }
+        } else {
+            if file.key_model.is_some() {
+                return Err(fail(format!(
+                    "{agent} doesn't run on a ChatGPT plan, so it has no key_model"
+                )));
+            }
+            match file.model {
+                None => defaults(agent).model,
+                Some(id) => Some(offered(agent, &id).map_err(fail)?),
+            }
         };
         Ok(AgentSetup {
             model,
@@ -123,24 +139,29 @@ impl AgentSettings {
     /// Saves `agent`'s model and cap, keeping its saved name: a temporary file, then a rename.
     /// A file that can't be read is replaced.
     pub fn save(&self, agent: &AgentId, setup: &AgentSetup) -> Result<(), String> {
-        let (name, kept) = match self.read(agent) {
-            Ok((_, Some(file))) => (file.name, file.model),
-            Ok((_, None)) | Err(_) => (None, None),
-        };
-        // An agent on the plan keeps its plan model, which `setup` can't hold.
-        let plan_model = if on_plan(agent) {
-            kept.filter(|m| is_plan_slug(m))
-        } else {
-            None
-        };
-        self.write(
-            agent,
-            &SetupFile {
+        let kept = self.kept(agent);
+        let name = kept.name;
+        let file = if on_plan(agent) {
+            // An agent on the plan keeps its plan model, which `setup` can't hold, and its key
+            // model unless `setup` names one.
+            SetupFile {
                 name,
-                model: setup.model.map(|m| m.id.to_owned()).or(plan_model),
+                model: kept.model.filter(|m| is_plan_slug(m)),
+                key_model: setup
+                    .model
+                    .map(|m| m.id.to_owned())
+                    .or(kept.key_model.filter(|id| offered(agent, id).is_ok())),
                 monthly_cap_micro_usd: setup.monthly_cap_micro_usd,
-            },
-        )
+            }
+        } else {
+            SetupFile {
+                name,
+                model: setup.model.map(|m| m.id.to_owned()),
+                key_model: None,
+                monthly_cap_micro_usd: setup.monthly_cap_micro_usd,
+            }
+        };
+        self.write(agent, &file)
     }
 
     /// Saves `agent`'s name, or `None` to go back to its catalog name, keeping its model and
@@ -169,14 +190,33 @@ impl AgentSettings {
         if let Some(name) = name {
             not_anothers(agent, name)?;
         }
-        self.write(
-            agent,
-            &SetupFile {
+        let key_model = setup.model.map(|m| m.id.to_owned());
+        let file = if on_plan(agent) {
+            // The key's model; the plan's is kept.
+            SetupFile {
                 name: name.map(|n| n.as_str().to_owned()),
-                model: setup.model.map(|m| m.id.to_owned()),
+                model: self.kept(agent).model.filter(|m| is_plan_slug(m)),
+                key_model,
                 monthly_cap_micro_usd: setup.monthly_cap_micro_usd,
-            },
-        )
+            }
+        } else {
+            SetupFile {
+                name: name.map(|n| n.as_str().to_owned()),
+                model: key_model,
+                key_model: None,
+                monthly_cap_micro_usd: setup.monthly_cap_micro_usd,
+            }
+        };
+        self.write(agent, &file)
+    }
+
+    /// What `agent`'s file holds now, or nothing when it has none or can't be read (a save
+    /// replaces it either way).
+    fn kept(&self, agent: &AgentId) -> SetupFile {
+        match self.read(agent) {
+            Ok((_, Some(file))) => file,
+            Ok((_, None)) | Err(_) => SetupFile::default(),
+        }
     }
 
     /// [`Self::save_all`] for an agent on the ChatGPT plan (TP-SUB-08): its name, its cap and the
@@ -198,11 +238,17 @@ impl AgentSettings {
         if let Some(name) = name {
             not_anothers(agent, name)?;
         }
+        // The plan's model; the key's is kept.
+        let key_model = self
+            .kept(agent)
+            .key_model
+            .filter(|id| offered(agent, id).is_ok());
         self.write(
             agent,
             &SetupFile {
                 name: name.map(|n| n.as_str().to_owned()),
                 model: plan_model.map(str::to_owned),
+                key_model,
                 monthly_cap_micro_usd: setup.monthly_cap_micro_usd,
             },
         )
@@ -350,6 +396,14 @@ pub fn responses_config(model: &ModelChoice) -> ResponsesConfig {
     ResponsesConfig {
         price: model.price,
         ..ResponsesConfig::xai(model.id)
+    }
+}
+
+/// GPT's client on the OpenAI API key, for `model` at its price (M5 item 3).
+pub fn openai_config(model: &ModelChoice) -> ResponsesConfig {
+    ResponsesConfig {
+        price: model.price,
+        ..ResponsesConfig::openai(model.id)
     }
 }
 
