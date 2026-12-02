@@ -32,7 +32,12 @@ use tauri::{AppHandle, Manager};
 
 /// The agents that can have MCP servers: the providers' agents, whose tools run through the
 /// gateway. CLI agents run their own tools (S4).
-pub const MCP_PROVIDERS: [Provider; 3] = [Provider::Xai, Provider::Anthropic, Provider::OpenAi];
+pub const MCP_PROVIDERS: [Provider; 4] = [
+    Provider::Xai,
+    Provider::Anthropic,
+    Provider::OpenAi,
+    Provider::Meta,
+];
 
 /// Every agent's MCP servers: their lists on disk, their secrets, and the hub that runs them.
 pub struct McpServers {
