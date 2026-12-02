@@ -16,8 +16,8 @@ use super::terminal::Terminals;
 use crate::agent::ToolSetup;
 use corral_core::domain::ActionClass;
 use corral_core::event::{
-    EventBody, FailureReason, ModelDelta, ModelResponse, PlanStep, PlanUpdated, RunCompleted,
-    RunFailed, UsageReported,
+    EventBody, FailureReason, ModelDelta, ModelRequest, ModelResponse, PlanStep, PlanUpdated,
+    RunCompleted, RunFailed, UsageReported,
 };
 use corral_core::supervisor::{CancelToken, EventSink, RunDriver, RunFuture, RunRequest};
 use corral_secrets::{Provider, SecretStore};
@@ -32,6 +32,11 @@ pub struct AcpDriver {
     tools: Option<ToolSetup>,
     terminals: Option<Arc<Terminals>>,
 }
+
+/// The least room an ACP task needs under its run's cap and the monthly caps to start: a cent
+/// (TP-ACP-18). The agent makes its own model calls and reports what it spent when its turn ends,
+/// so Corral can't stop it partway on spend; it can refuse to start one with nothing left.
+pub const START_ROOM_MICRO_USD: u64 = 10_000;
 
 /// How each run starts the agent.
 #[derive(Clone)]
@@ -238,6 +243,24 @@ async fn drive(
 ) {
     // Whatever the run started stops with it, however it ends (dropped futures included).
     let _finish = Finish(Arc::clone(&host));
+    // Nothing starts without room under every cap (TP-ACP-18); a refusal has failed the run.
+    let asked = ModelRequest {
+        provider: launch
+            .key
+            .as_ref()
+            .map_or("acp", |key| key.provider.id())
+            .to_owned(),
+        model: launch.command.program.file_name().map_or_else(
+            || "agent".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
+    };
+    if sink
+        .begin_unmetered_turn(asked, START_ROOM_MICRO_USD)
+        .is_err()
+    {
+        return;
+    }
     let grace = launch.grace;
     let (command, env) = match prepare(&launch) {
         Ok(prepared) => prepared,
