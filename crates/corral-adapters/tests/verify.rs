@@ -62,6 +62,7 @@ async fn tp_setup_02_each_provider_is_asked_for_its_model_list() {
         (Provider::Xai, "https://api.x.ai/v1/models"),
         (Provider::OpenAi, "https://api.openai.com/v1/models"),
         (Provider::Anthropic, "https://api.anthropic.com/v1/models"),
+        (Provider::Meta, "https://api.meta.ai/v1/models"),
     ] {
         let probe = FakeProbe::answering(Ok(200));
         assert_eq!(
@@ -81,25 +82,28 @@ async fn tp_setup_02_each_provider_is_asked_for_its_model_list() {
                 );
                 assert_eq!(header(headers, "authorization"), None);
             }
-            Provider::Xai | Provider::OpenAi => {
+            Provider::Xai | Provider::OpenAi | Provider::Meta => {
                 assert_eq!(
                     header(headers, "authorization"),
                     Some(format!("Bearer {KEY}"))
                 );
             }
-            Provider::Meta => unreachable!("not in this list"),
         }
     }
 }
 
 #[tokio::test]
-async fn tp_setup_02_a_provider_without_a_known_check_is_saved_unchecked() {
-    let probe = FakeProbe::answering(Ok(200));
-    assert_eq!(
-        check_key(&probe, Provider::Meta, &secret()).await,
-        Ok(KeyCheck::NotChecked)
-    );
-    assert!(probe.seen().is_empty(), "nothing is sent");
+async fn tp_setup_02_every_provider_has_a_check_now() {
+    // Meta's was the last without one (M5 item 2): a refused key says so, so it was asked.
+    for provider in Provider::ALL {
+        let probe = FakeProbe::answering(Ok(401));
+        assert_eq!(
+            check_key(&probe, provider, &secret()).await,
+            Err(KeyCheckError::Rejected(provider)),
+            "{provider:?}"
+        );
+        assert_eq!(probe.seen().len(), 1, "{provider:?}");
+    }
 }
 
 #[tokio::test]

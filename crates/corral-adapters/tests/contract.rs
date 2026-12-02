@@ -42,6 +42,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const XAI_KEY: &str = "xai-Q7v2LmN9pRt4sWx8yZa3bCd5eFg6hJk1"; // gitleaks:allow (made-up test key)
+const META_KEY: &str = "mma-Q7v2LmN9pRt4sWx8yZa3bCd5eFg6hJk1"; // gitleaks:allow (made-up test key)
 const ANTHROPIC_KEY: &str = "sk-ant-api03-Q7v2LmN9pRt4sWx8yZa3bCd5eFg6hJk1-Wq9z"; // gitleaks:allow (made-up test key)
 
 // ---- The contract ------------------------------------------------------------------------------
@@ -567,8 +568,52 @@ impl Subject for ClaudeAgent {
     }
 }
 
+/// Muse Spark with tools: the agent loop over the Meta Model API's Responses endpoint (M5 item 2).
+struct MuseAgent;
+
+impl Subject for MuseAgent {
+    const TOOLS: bool = true;
+
+    fn driver(
+        scenario: &Scenario,
+        setup: ToolSetup,
+    ) -> (Arc<dyn RunDriver>, Sent, Option<&'static str>) {
+        let tape = match scenario {
+            Scenario::Answer | Scenario::OverCap => cassette("meta", "text-ok.json"),
+            Scenario::Stall => cassette("meta", "stall.json"),
+            Scenario::Tool => Cassette {
+                description: "Muse Spark reads notes.md, then answers.".into(),
+                responses: vec![
+                    ok(&[
+                        json!({"type": "response.output_item.done", "item": {
+                            "type": "function_call", "call_id": "call_1", "name": "fs_read",
+                            "arguments": "{\"path\":\"notes.md\"}", "status": "completed"}}),
+                        json!({"type": "response.completed", "response": {"status": "completed",
+                            "usage": {"input_tokens": 100, "output_tokens": 20}}}),
+                    ]),
+                    ok(&[
+                        json!({"type": "response.output_text.delta",
+                               "delta": "Your notes say to buy milk."}),
+                        json!({"type": "response.completed", "response": {"status": "completed",
+                            "usage": {"input_tokens": 120, "output_tokens": 10}}}),
+                    ]),
+                ],
+            },
+        };
+        let (transport, sent) = replay(tape);
+        let agent = ResponsesAgent::new(
+            transport,
+            keys(Provider::Meta, META_KEY),
+            ResponsesConfig::meta("muse-spark-1.3"),
+            setup,
+        );
+        (Arc::new(agent), sent, Some(META_KEY))
+    }
+}
+
 adapter_contract!(fake, Fake);
 adapter_contract!(grok_agent, GrokAgent);
 adapter_contract!(grok_text, GrokText);
 adapter_contract!(claude_text, ClaudeText);
 adapter_contract!(claude_agent, ClaudeAgent);
+adapter_contract!(muse_agent, MuseAgent);
