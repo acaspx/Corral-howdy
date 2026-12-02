@@ -19,11 +19,20 @@ public struct CorralAgentToken: Identifiable, Equatable, Sendable {
     public var logoPath: String?
     /// For a linked app's drop (ADR-005), the app it opens in; its card has only Open.
     public var linkedApp: String?
+    /// For a linked app's drop, the status you set for it, while it lasts (TP-LINK-08).
+    public var linkedStatus: CorralLinkedStatus?
 
     public init(id: String, name: String, monogram: String, symbol: String? = nil, status: Status = .available,
-                logoPath: String? = nil, linkedApp: String? = nil) {
+                logoPath: String? = nil, linkedApp: String? = nil, linkedStatus: CorralLinkedStatus? = nil) {
         self.id = id; self.name = name; self.monogram = monogram; self.symbol = symbol; self.status = status
-        self.logoPath = logoPath; self.linkedApp = linkedApp
+        self.logoPath = logoPath; self.linkedApp = linkedApp; self.linkedStatus = linkedStatus
+    }
+
+    /// What the drop draws: a linked drop shows the status you set; `status` stays what Corral
+    /// runs there (nothing), so Stop all and the rest never count it.
+    public var shownStatus: Status {
+        guard linkedApp != nil, let linkedStatus else { return status }
+        return linkedStatus.shownStatus
     }
 }
 
@@ -45,6 +54,8 @@ public enum CorralIntent: Equatable, Sendable {
     case hideLinked(id: String)
     /// Open on a linked drop's card. Rust opens the app's own site.
     case openLinked(id: String)
+    /// Set a linked app's status from the right-click menu, or clear it (nil). Rust checks it.
+    case setLinkedStatus(id: String, status: String?)
     /// Stop all agents, from the right-click menu (Recall-all). Rust stops every working run.
     case stopAll
     /// The corral turned idle (true) or busy (false): no hover, no card opening or open. Rust
@@ -305,7 +316,7 @@ public struct CorralGlassView: View {
             .font(.system(size: blob.radius * 0.55, weight: .semibold, design: .rounded))
             .foregroundStyle(.primary.opacity(0.75))
             .frame(width: blob.radius * 2, height: blob.radius * 2)
-            .overlay(statusRing(agent.status, radius: blob.radius, selected: selected))
+            .overlay(statusRing(agent.shownStatus, radius: blob.radius, selected: selected))
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -322,7 +333,7 @@ public struct CorralGlassView: View {
             keyboard(press.key) ? .handled : .ignored
         }
         .position(x: pivot.x + blob.offset.x, y: pivot.y + blob.offset.y)
-        .accessibilityLabel("\(agent.name), \(statusText(agent.status)), number \(blob.rank) by use")
+        .accessibilityLabel("\(agent.name), \(spokenStatus(agent)), number \(blob.rank) by use")
         .accessibilityHint("Opens the agent. Command-click to select it for the prompt bar.")
         .accessibilitySortPriority(CorralKeyboard.voiceOverPriority(rank: blob.rank))
     }
@@ -451,6 +462,12 @@ public struct CorralGlassView: View {
         default: shown = "Corral, \(agents.count) agents available, most used first"
         }
         return hiddenCount > 0 ? "\(shown). \(hiddenCount) more not shown" : shown
+    }
+
+    /// A linked drop says it's a linked app, and the status you set as yours.
+    private func spokenStatus(_ agent: CorralAgentToken) -> String {
+        guard agent.linkedApp != nil else { return statusText(agent.status) }
+        return agent.linkedStatus.map { "linked app, \($0.spoken)" } ?? "linked app"
     }
 
     private func statusText(_ s: CorralAgentToken.Status) -> String {

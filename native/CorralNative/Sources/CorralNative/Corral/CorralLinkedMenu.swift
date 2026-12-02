@@ -30,6 +30,11 @@ public struct CorralLinkedMenuModel: Equatable, Sendable {
     public let dotLooks: [Item]
     /// "Hide your dot", when it shows.
     public let hideDot: Item?
+    /// Muse's status, when its drop shows: each status (checked on the one set), then "Clear
+    /// status" when one is set (TP-LINK-08).
+    public let museStatus: [Item]?
+    /// Your dot's, the same way.
+    public let dotStatus: [Item]?
 
     public init(links: CorralLinks) {
         muse = Item(title: "Muse", checked: links.muse,
@@ -40,6 +45,19 @@ public struct CorralLinkedMenuModel: Equatable, Sendable {
         }
         hideDot = links.dot == nil ? nil
             : Item(title: "Hide your dot", checked: false, intent: .hideLinked(id: "dot"))
+        museStatus = links.muse ? Self.statusItems(id: "muse", current: links.museStatus) : nil
+        dotStatus = links.dot != nil ? Self.statusItems(id: "dot", current: links.dotStatus) : nil
+    }
+
+    private static func statusItems(id: String, current: CorralLinkedStatus?) -> [Item] {
+        var items = CorralLinkedStatus.allCases.map { status in
+            Item(title: status.title, checked: status == current,
+                 intent: .setLinkedStatus(id: id, status: status.rawValue))
+        }
+        if current != nil {
+            items.append(Item(title: "Clear status", checked: false, intent: .setLinkedStatus(id: id, status: nil)))
+        }
+        return items
     }
 }
 
@@ -56,12 +74,29 @@ public struct CorralLinkedMenu: View {
     public var body: some View {
         Section("Linked apps") {
             item(model.muse)
+            if let statuses = model.museStatus {
+                statusMenu("Muse's status", statuses)
+            }
             Menu("Your dot") {
                 ForEach(model.dotLooks, id: \.title) { item($0) }
                 if let hide = model.hideDot {
                     Divider()
                     item(hide)
                 }
+            }
+            if let statuses = model.dotStatus {
+                statusMenu("Your dot's status", statuses)
+            }
+        }
+    }
+
+    /// The statuses, then "Clear status" after a divider when one is set.
+    private func statusMenu(_ title: String, _ items: [CorralLinkedMenuModel.Item]) -> some View {
+        Menu(title) {
+            ForEach(Array(items.prefix(CorralLinkedStatus.allCases.count)), id: \.title) { item($0) }
+            if items.count > CorralLinkedStatus.allCases.count, let clear = items.last {
+                Divider()
+                item(clear)
             }
         }
     }
