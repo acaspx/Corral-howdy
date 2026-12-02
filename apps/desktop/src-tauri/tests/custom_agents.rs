@@ -391,3 +391,19 @@ fn tp_cus_05_a_meta_agent_runs_on_meta_s_responses_endpoint_with_its_persona() {
         .price;
     assert_eq!(config.price, price);
 }
+
+#[test]
+fn tp_cus_05_an_openai_agent_runs_on_the_openai_key_through_corral_s_loop() {
+    let Ok(CustomClient::Responses(config)) = custom_client(&manifest("openai", "gpt-6-luna", ""))
+    else {
+        panic!("expected the Responses client");
+    };
+    assert_eq!(config.provider, Provider::OpenAi);
+    assert_eq!(config.url(), "https://api.openai.com/v1/responses");
+    assert_eq!(config.model, "gpt-6-luna");
+    assert_eq!(config.instructions.as_deref(), Some("You research topics."));
+    let price = corral_adapters::catalog::model_choice(Provider::OpenAi, "gpt-6-luna")
+        .expect("in the catalog")
+        .price;
+    assert_eq!(config.price, price);
+}
