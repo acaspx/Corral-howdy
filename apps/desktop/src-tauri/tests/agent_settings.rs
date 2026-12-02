@@ -69,7 +69,11 @@ fn tp_aed_03_no_file_means_the_default_model_and_cap() {
     assert_eq!(setup.model.map(|m| m.id), Some(CLAUDE_MODEL));
     assert_eq!(setup.monthly_cap_micro_usd, None);
     let gpt = s.settings().load(&AgentId::from("gpt")).expect("defaults");
-    assert_eq!(gpt.model, None, "no client yet, so no model");
+    assert_eq!(
+        gpt.model.map(|m| m.id),
+        Some("gpt-6.2-sol"),
+        "on an API key, GPT's default (M5 item 3)"
+    );
 }
 
 #[test]
@@ -219,7 +223,11 @@ fn tp_sub_08_gpts_saved_model_is_its_plan_model() {
         .settings()
         .load(&gpt)
         .expect("a plan model is GPT's to have");
-    assert_eq!(setup.model, None, "not one of the priced table's");
+    assert_eq!(
+        setup.model.map(|m| m.id),
+        Some("gpt-6.2-sol"),
+        "the plan's slug isn't the key's model: that's its default (M5 item 3)"
+    );
     assert_eq!(setup.monthly_cap_micro_usd, Some(0));
     assert_eq!(
         s.settings().plan_model(&gpt).expect("readable").as_deref(),

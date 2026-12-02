@@ -159,14 +159,32 @@
           {
             "agent": "gpt",
             "catalogName": "GPT",
-            "chatgptPlan": {
-              "state": "signedOut"
-            },
             "defaultCapMicroUsd": 25000000,
             "folder": "~/Corral/GPT",
             "maxCapMicroUsd": 100000000,
-            "model": null,
-            "models": [],
+            "model": "gpt-6.2-sol",
+            "models": [
+              {
+                "id": "gpt-6.2-sol",
+                "name": "GPT-6.2 Sol",
+                "price": "$2.00 in and $10.00 out per million tokens; $4.00 and $15.00 from 272,001 prompt tokens"
+              },
+              {
+                "id": "gpt-6.2-astra",
+                "name": "GPT-6.2 Astra",
+                "price": "$8.00 in and $40.00 out per million tokens; $16.00 and $60.00 from 272,001 prompt tokens"
+              },
+              {
+                "id": "gpt-6.1-terra",
+                "name": "GPT-6.1 Terra",
+                "price": "$1.00 in and $5.00 out per million tokens; $2.00 and $7.50 from 272,001 prompt tokens"
+              },
+              {
+                "id": "gpt-6-luna",
+                "name": "GPT-6 Luna",
+                "price": "$0.10 in and $0.50 out per million tokens; $0.20 and $0.75 from 272,001 prompt tokens"
+              }
+            ],
             "monthlyCapMicroUsd": null,
             "name": "GPT",
             "problem": null,

@@ -1,8 +1,8 @@
 //! Imported agents in the corral (M5 item 5; TP-CUS-05..08). The manifest is the source: an
 //! imported agent runs exactly as its manifest says, and nothing in the main window changes it.
 //!
-//! - **Its client** ([`custom_client`]): its provider's (the Responses API for xAI and Meta, the
-//!   Messages API for Anthropic), with its model at that model's list price, its persona as the
+//! - **Its client** ([`custom_client`]): its provider's (the Responses API for xAI, Meta and
+//!   OpenAI on its key, the Messages API for Anthropic), with its model at that model's list price, its persona as the
 //!   instructions, and web search only when the manifest lists it.
 //! - **Its drop** ([`custom_cards`]): shown, and taking tasks, while its provider's key is
 //!   connected.
@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex};
 /// The client an imported agent runs on.
 #[derive(Debug, Clone)]
 pub enum CustomClient {
-    /// The Responses API: xAI's or Meta's.
+    /// The Responses API: xAI's, Meta's or OpenAI's on its key.
     Responses(ResponsesConfig),
     /// Anthropic's Messages API.
     Messages(MessagesConfig),
@@ -72,10 +72,12 @@ pub fn custom_client(manifest: &Manifest) -> Result<CustomClient, String> {
             instructions: persona,
             ..ResponsesConfig::meta(model.id)
         })),
-        Provider::OpenAi => Err(format!(
-            "Imported agents can't run on {} yet.",
-            provider.display_name()
-        )),
+        // On the OpenAI key; an imported agent never runs on the ChatGPT plan.
+        Provider::OpenAi => Ok(CustomClient::Responses(ResponsesConfig {
+            price: model.price,
+            instructions: persona,
+            ..ResponsesConfig::openai(model.id)
+        })),
     }
 }
 

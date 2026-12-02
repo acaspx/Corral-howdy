@@ -217,7 +217,7 @@ Each ID maps to a test module named the same way (e.g. `tp_pol_03_unknown_class_
 - **TP-FS-10** `fs.read` (`read.local`), `fs.write` (`write.local`) and `fs.delete` (`delete.local`) carry their path as the destination, refuse bad arguments, and report refusals in plain words
 
 ### Adapters (contract suite, run for every adapter)
-The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_contract!` line per adapter runs TP-ADP-01, 02, 03, 05 and TP-BUD-01 (plus "no key in the log") for the fake agent, Grok with tools (`ResponsesAgent`), Grok text-only, Claude and Muse Spark with tools, against cassettes. A new adapter joins by implementing its `Subject` (how to make it answer, try a tool, stall and go over its cap). Each client also has its own tests for what only it does (`tests/xai.rs`, `tests/xai_agent.rs`, `tests/claude.rs`).
+The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_contract!` line per adapter runs TP-ADP-01, 02, 03, 05 and TP-BUD-01 (plus "no key in the log") for the fake agent, Grok with tools (`ResponsesAgent`), Grok text-only, Claude, Muse Spark with tools and GPT with tools on a key, against cassettes. A new adapter joins by implementing its `Subject` (how to make it answer, try a tool, stall and go over its cap). Each client also has its own tests for what only it does (`tests/xai.rs`, `tests/xai_agent.rs`, `tests/claude.rs`).
 - **TP-ADP-01** Streams `run.started` → … → exactly one terminal event
 - **TP-ADP-02** Every side effect is preceded by `policy.decided`
 - **TP-ADP-03** Cancel stops output within 2 s
@@ -230,6 +230,11 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-META-02** Muse Spark runs on the Responses client at `https://api.meta.ai/v1/responses` with the Meta key as a bearer token, `store: false` and no tools unless offered; without a key nothing is sent
 - **TP-META-03** A Responses provider that reports usage with no cost (Meta) is billed by its tokens at the model's price, rounded up; a reported cost (xAI's) is used as it is
 - **TP-META-04** A Meta key is checked by asking `https://api.meta.ai/v1/models` for its model list, like every other provider's
+- **TP-GPTKEY-01** GPT's models on an OpenAI API key are offered at OpenAI's standard list prices, long prompts (over 272,000 tokens) included, GPT-6.2 Sol the default (`crates/corral-adapters/tests/openai_key.rs`)
+- **TP-GPTKEY-02** GPT on the key runs on the Responses client at `https://api.openai.com/v1/responses` with the key as a bearer token, `store: false` and the cap's output limit; its tokens are billed at the model's price
+- **TP-GPTKEY-03** GPT's settings keep the plan's model (`model`) and the key's (`key_model`); saving either keeps the other; a key model that isn't priced, or a `key_model` on an agent that can't run on a plan, can't be used (`apps/desktop/src-tauri/tests/gpt_key.rs`)
+- **TP-GPTKEY-04** Signed out of the plan, the agent editor shows GPT with the key's priced models and a monthly cap, and saves a key model; signed in, the plan's models as before
+- **TP-GPTKEY-05** Each GPT run goes to the plan while it's signed in, else to the key (`Switched`, by the sign-in when the run starts); an imported agent with `provider = "openai"` runs on the key
 - **TP-ADP-09** A tool result returned to the model is capped (16 KB of text by default) with a marker saying how much was cut; the full output stays in the trace (T30)
 - **TP-PROV-01** Provider-side tools are decided before the run: an agent is offered web search only when its policy allows `provider_tools` (Allow, not Ask, since a search can't be paused); the default denies it (`tests/claude_search.rs`)
 - **TP-PROV-02** Claude's request offers Anthropic's basic web search (`web_search_20250305`, at most 5 per turn; the newer versions run code at Anthropic) after the agent's own tools, and not when one of those already has the name

@@ -136,8 +136,8 @@ pub trait AgentAdapter: Send + Sync {
 
 | Adapter | Who runs the agent loop | Used for | Checkpoint mechanism |
 |---|---|---|---|
-| `native` (**primary**) | Corral | xAI Grok (Responses API), OpenAI-compatible endpoints, Anthropic Messages, Meta Model API (Muse Spark; it accepts the OpenAI and Anthropic SDK formats), and OpenAI models on a ChatGPT Plus or Pro plan through Sign in with ChatGPT (ADR-017) | Full: Corral executes every local tool, so it gates every call |
-| `managed` | Vendor | OpenAI Agents API | Function tools return to Corral (`requires_action`) and are fully gated. Sessions default to environment `none`, so every side effect is a Corral function tool. Hosted sandboxes and the hosted browser are opt-in, with partial gating (Spike S3) |
+| `native` (**primary**) | Corral | xAI Grok (Responses API), OpenAI-compatible endpoints, Anthropic Messages, Meta Model API (Muse Spark; it accepts the OpenAI and Anthropic SDK formats), and OpenAI models on a ChatGPT Plus or Pro plan through Sign in with ChatGPT (ADR-017), or on an OpenAI API key while no plan is signed in (ADR-020) | Full: Corral executes every local tool, so it gates every call |
+| `managed` (not built, ADR-020) | Vendor | OpenAI Agents API | Function tools return to Corral (`requires_action`) and are fully gated. Sessions default to environment `none`, so every side effect is a Corral function tool. Hosted sandboxes and the hosted browser are opt-in, with partial gating (Spike S3) |
 | `acp` | The CLI agent | Grok Build on a SuperGrok or X Premium+ subscription first (ADR-017, Spike S4), then Claude Code, Codex CLI, Gemini CLI, Devin CLI (local Devin sessions), any ACP agent | ACP permission requests are mapped to Corral checkpoints. Corral is the ACP *client*, and serves the agent's file I/O and terminal when the agent accepts them, so those go through `ToolGateway` (S4). Gating is `Partial` unless Corral sets the agent's permission mode for the session, because a CLI agent's own settings can pre-approve tools (T22) |
 | `a2a` (v1.1) | Remote agent | Agents exposing A2A v1.0 Agent Cards | A2A `input-required` task state → checkpoint |
 | `custom` | Corral (compiles to `native`) | User manifests | Same as native |
@@ -381,6 +381,7 @@ corral/
 | 016 | The main window is built with Glaze, design.how's design system; the corral stays native | **Accepted** 2026-11-25 (owner decision), [adr/016-glaze.md](adr/016-glaze.md) |
 | 017 | Subscriptions through each vendor's own door: ChatGPT Plus or Pro through Sign in with ChatGPT (native, fully gated), SuperGrok through xAI's Grok Build over ACP (partly gated); Claude, Muse and dots stay key-only or linked | **Proposed** 2026-11-25, [adr/017-subscriptions.md](adr/017-subscriptions.md); amends 005 |
 | 018 | Voice runs on Apple's on-device speech engine (SpeechAnalyzer) in the Swift layer; the core decides what a transcript does | Proposed |
+| 020 | GPT on an OpenAI API key through Corral's own loop (capped per request, nothing stored at OpenAI) while no ChatGPT plan is signed in; no Agents API adapter | **Proposed** 2026-12-01, [adr/020-gpt-on-a-key.md](adr/020-gpt-on-a-key.md) |
 
 Each ADR becomes `docs/adr/NNN-title.md` when accepted.
 

@@ -230,7 +230,7 @@ impl AgentEditor {
             self.not_imported(name)?;
             self.folder_is_free(&id, name)?;
         }
-        let on_plan = runs_on_chatgpt_plan(provider);
+        let on_plan = runs_on_chatgpt_plan(provider) && signed_in(plan);
         let plan_model = match edit.model.as_deref() {
             Some(model) if on_plan => Some(listed(&catalog.name, plan, model)?),
             None | Some(_) => None,
@@ -341,7 +341,8 @@ impl AgentEditor {
             ),
         };
         let name_problem = self.settings.name(&card.id).err();
-        let (offered, model, chatgpt_plan) = if runs_on_chatgpt_plan(provider) {
+        // Signed out of the plan, GPT runs on the OpenAI key: priced models and a cap (M5 item 3).
+        let (offered, model, chatgpt_plan) = if runs_on_chatgpt_plan(provider) && signed_in(plan) {
             let (offered, state) = match plan {
                 PlanModels::SignedOut => (Vec::new(), PlanState::SignedOut),
                 PlanModels::Listed(listed) => (
@@ -385,6 +386,15 @@ impl AgentEditor {
             problem: setup_problem.or(name_problem),
             chatgpt_plan,
         }
+    }
+}
+
+/// Whether a ChatGPT account is signed in, so an agent that can run on the plan does
+/// (TP-GPTKEY-04). A plan that couldn't be asked still counts: the account is there.
+fn signed_in(plan: &PlanModels) -> bool {
+    match plan {
+        PlanModels::SignedOut => false,
+        PlanModels::Listed(_) | PlanModels::Unavailable(_) => true,
     }
 }
 

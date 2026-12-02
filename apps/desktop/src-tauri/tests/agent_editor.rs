@@ -152,8 +152,12 @@ fn tp_aed_05_every_agent_with_its_name_folder_model_and_cap() {
         "$2.00 in and $6.00 out per million tokens; $4.00 and $12.00 from 200,000 prompt tokens"
     );
     let gpt = view(&views, "gpt");
-    assert!(gpt.models.is_empty());
-    assert_eq!(gpt.model, None, "no client yet");
+    assert_eq!(
+        gpt.models.len(),
+        4,
+        "on an API key without a plan (M5 item 3)"
+    );
+    assert_eq!(gpt.model.as_deref(), Some("gpt-6.2-sol"));
 }
 
 #[test]
@@ -452,10 +456,11 @@ fn tp_sub_08_gpt_offers_the_plans_models_in_place_of_prices() {
         "Claude runs on its key"
     );
 
+    // Signed out, GPT runs on the API key at its priced models (M5 item 3, TP-GPTKEY-04).
     let signed_out = r.editor.views();
     let gpt = view(&signed_out, "gpt");
-    assert_eq!(gpt.chatgpt_plan, Some(PlanState::SignedOut));
-    assert!(gpt.models.is_empty());
+    assert_eq!(gpt.chatgpt_plan, None);
+    assert_eq!(gpt.models.len(), 4);
     let down = r
         .editor
         .views_on_plan(&PlanModels::Unavailable("Couldn't reach ChatGPT.".into()));
@@ -503,7 +508,8 @@ fn tp_sub_08_a_model_the_plan_doesnt_list_is_refused_and_nothing_changes() {
     let r = rig(&s);
     for (models, why) in [
         (plan_models(), "isn't a model your ChatGPT plan lists"),
-        (PlanModels::SignedOut, "Continue with ChatGPT"),
+        // Signed out, it's checked against the key's priced models (M5 item 3).
+        (PlanModels::SignedOut, "isn't a model Corral offers for GPT"),
         (
             PlanModels::Unavailable("Couldn't reach ChatGPT.".into()),
             "Couldn't reach ChatGPT.",
