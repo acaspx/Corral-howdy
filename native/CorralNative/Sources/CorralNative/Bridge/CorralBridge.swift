@@ -131,6 +131,8 @@ enum CorralBridge {
         trace?.update(trace: latestTrace, rankedIDs: model.agents.map(\.id), barFrame: bar?.shownFrame)
     }
     static var callback: CorralIntentCallback?
+    /// Rust has sent a roster since the corral started: Shortcuts' actions wait for it.
+    static var hasRoster = false
     static let model = CorralBridgeModel()
     /// The prompt bar's state: Rust's latest answer (docs/07 §6.1).
     static let promptBar = CorralPromptBar()
@@ -143,6 +145,8 @@ enum CorralBridge {
     static func start(_ callback: CorralIntentCallback) -> CorralBridgeStatus {
         guard panel == nil else { return .alreadyStarted }
         self.callback = callback
+        // Shortcuts' phrases name the corral's agents; this also keeps the actions linked in.
+        CorralShortcuts.updateAppShortcutParameters()
         let panel = CorralPanel(rootView: CorralBridgeRoot(model: model), level: model.level)
         self.panel = panel
         cards = CorralCardController(corralPanel: panel) { intent in
@@ -327,6 +331,7 @@ enum CorralBridge {
             NSLog("CorralNative: roster rejected (%@); keeping the previous one", String(describing: error))
             return .rejected
         case .success(let roster):
+            hasRoster = true
             model.agents = roster.agents
             bar?.voice.use(names: roster.agents.map(\.name))
             model.hiddenCount = roster.hiddenCount
@@ -414,6 +419,7 @@ enum CorralBridge {
         trace = nil
         panel.orderOut(nil)
         self.panel = nil
+        hasRoster = false
         callback = nil
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         screenObserver = nil

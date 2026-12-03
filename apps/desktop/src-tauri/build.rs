@@ -67,6 +67,19 @@ fn link_corral_native() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }
+    // Shortcuts' metadata step (Spike S7) reads which Apple frameworks the app links from the
+    // linker's record, as Xcode's build does; without it the step finds no App Intents. The
+    // linker doesn't make the folder.
+    let record = "../../../native/CorralNative/.build/appintents";
+    match std::fs::create_dir_all(record).and_then(|()| std::fs::canonicalize(record)) {
+        Ok(dir) => println!(
+            "cargo:rustc-link-arg-bins=-Wl,-dependency_info,{}",
+            dir.join("Corral.dependency_info.dat").display()
+        ),
+        Err(e) => println!(
+            "cargo:warning=couldn't make {record} ({e}), so Shortcuts won't find Corral's actions"
+        ),
+    }
     // Must match `platforms: [.macOS(.v26)]` in Package.swift and `minimumSystemVersion`.
     swift_rs::SwiftLinker::new("26.0")
         .with_package("CorralNative", "../../../native/CorralNative")

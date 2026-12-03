@@ -10,6 +10,8 @@ apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/target/
 # Swift / Xcode
 native/CorralNative/.build/
+# What a release build leaves for Shortcuts' metadata step (Spike S7)
+native/CorralNative/Support/CorralNative.swiftconstvalues
 native/CorralNative/.swiftpm/
 *.xcuserstate
 DerivedData/

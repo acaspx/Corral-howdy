@@ -11,6 +11,13 @@ import PackageDescription
 /// This folder, so the eval's linker flags name its Info.plist wherever the build runs.
 let packageFolder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 
+/// Where a release build leaves what Shortcuts' metadata step reads (Spike S7): the compiler's
+/// constant values for the App Intents types, in `Support/`, a folder every build has (the
+/// compiler doesn't make one). `Support/appintents-metadata.sh` turns them into
+/// `Metadata.appintents` for the app bundle. Release only: it needs one output for the whole
+/// module, and `just dev` never bundles.
+let appIntentsConstants = "\(packageFolder)/Support/CorralNative.swiftconstvalues"
+
 let package = Package(
     name: "CorralNative",
     platforms: [.macOS(.v26)],   // Corral requires macOS 26 so system Liquid Glass is always available (ADR-011)
@@ -24,7 +31,12 @@ let package = Package(
     targets: [
         .target(
             name: "CorralNative",
-            resources: [.process("Corral/CorralGlass.metal")]
+            resources: [.process("Corral/CorralGlass.metal")],
+            swiftSettings: [.unsafeFlags([
+                "-emit-const-values-path", appIntentsConstants,
+                "-Xfrontend", "-const-gather-protocols-file",
+                "-Xfrontend", "\(packageFolder)/Support/appintents-protocols.json",
+            ], .when(configuration: .release))]
         ),
         .executableTarget(name: "CorralPlayground", dependencies: ["CorralNative"]),
         .executableTarget(

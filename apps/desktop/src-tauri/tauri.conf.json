@@ -7,6 +7,7 @@
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "pnpm build",
+    "beforeBundleCommand": "bash ../../native/CorralNative/Support/appintents-metadata.sh",
     "frontendDist": "../dist"
   },
   "app": {
@@ -37,7 +38,10 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "26.0"
+      "minimumSystemVersion": "26.0",
+      "files": {
+        "Resources/Metadata.appintents": "../../../native/CorralNative/.build/appintents/Metadata.appintents"
+      }
     }
   }
 }
