@@ -10,6 +10,9 @@
 # A release with a pre-release version (0.2.0-beta.1) goes to the beta feed only; a release goes to
 # the stable feed, and to the beta feed when it's newer than the beta there.
 #
+# A release (never a beta) also rewrites the Homebrew cask in acaspx/homebrew-corral (M8 item 3),
+# with the token in the `homebrew` environment, which can write to that repository only.
+#
 # Hardening, as in release.yml:
 # - Runs only when a release is published, which takes write access; never on a pull request.
 # - It builds the feed tool from the tag being published, never from a branch.
@@ -17,7 +20,8 @@
 #   into it.
 # - It fails closed: a tag that isn't a version, a pre-release flag that doesn't match the version,
 #   a missing archive or signature, a damaged feed, or a release older than its feed stops it
-#   before any feed changes.
+#   before any feed changes. For the cask: a disk image whose checksum isn't the one in
+#   SHA256SUMS, a damaged cask, a release older than the cask, or no tap token.
 name: publish updates
 
 on:
@@ -159,3 +163,85 @@ jobs:
           path: ${{ runner.temp }}/website-updates
           if-no-files-found: error
           retention-days: 90
+
+  cask:
+    name: update the Homebrew cask
+    if: startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    environment: homebrew
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      TAP: acaspx/homebrew-corral
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: The disk image's checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          name="Corral-$version-macos-arm64.dmg"
+          dir="$RUNNER_TEMP/release"
+          mkdir -p "$dir"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+            --pattern "$name" --pattern SHA256SUMS
+          sum="$(sha256sum "$dir/$name" | cut -d' ' -f1)"
+          listed="$(awk -v f="$name" '$2 == f {print $1}' "$dir/SHA256SUMS")"
+          if [ -z "$listed" ] || [ "$sum" != "$listed" ]; then
+            echo "::error::$name's checksum ($sum) isn't the one in SHA256SUMS ('$listed')"
+            exit 1
+          fi
+          echo "SHA256=$sum" >> "$GITHUB_ENV"
+
+      # The cask as it stands. No Casks/corral.rb yet means the first release; any other failure
+      # stops here.
+      - name: The cask as it stands
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::the homebrew environment has no HOMEBREW_TAP_TOKEN"
+            exit 1
+          fi
+          current="$RUNNER_TEMP/current.rb"
+          if gh api "repos/$TAP/contents/Casks/corral.rb" > "$RUNNER_TEMP/cask.json" 2> "$RUNNER_TEMP/cask.err"; then
+            jq -r .content "$RUNNER_TEMP/cask.json" | base64 -d > "$current"
+            echo "CASK_SHA=$(jq -r .sha "$RUNNER_TEMP/cask.json")" >> "$GITHUB_ENV"
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/cask.err"; then
+            gh api "repos/$TAP" --jq .full_name > /dev/null
+            echo "No cask yet; this writes the first one."
+            echo "CASK_SHA=" >> "$GITHUB_ENV"
+          else
+            cat "$RUNNER_TEMP/cask.err"
+            echo "::error::couldn't read $TAP"
+            exit 1
+          fi
+          echo "CURRENT=$current" >> "$GITHUB_ENV"
+
+      - run: rustup toolchain install && rustup show active-toolchain
+
+      - name: Write the cask
+        run: |
+          out="$RUNNER_TEMP/corral.rb"
+          cargo run --locked -q -p corral-update --bin corral-cask -- \
+            --tag "$TAG" --sha256 "$SHA256" --current "$CURRENT" --out "$out"
+          cat "$out"
+          echo "CASK=$out" >> "$GITHUB_ENV"
+
+      - name: Put it in the tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          args=(-X PUT "repos/$TAP/contents/Casks/corral.rb"
+            -f "message=corral ${TAG#v}"
+            -f "content=$(base64 -w0 "$CASK")")
+          if [ -n "$CASK_SHA" ]; then
+            args+=(-f "sha=$CASK_SHA")
+          fi
+          gh api "${args[@]}" --jq .commit.html_url
