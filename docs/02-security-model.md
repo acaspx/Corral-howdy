@@ -32,7 +32,7 @@ Corral holds API keys and can make agents act on a user's behalf. Treat it like 
 | T10 | Compromised webview calls privileged IPC | Tauri capabilities scoped per window; no remote URLs loaded; strict CSP; untrusted markdown sanitized; approve commands require a nonce issued for that checkpoint | TP-IPC-01..04 |
 | T11 | Audit log tampering | Hash-chained events; verify on open; tamper → banner + read-only | TP-STORE-05 |
 | T12 | Supply chain (crates, npm, Swift packages) | `cargo-deny`, `npm audit --omit=dev`, lockfiles, Dependabot, pinned GitHub Actions by SHA, SBOM per release, GitHub artifact attestations | CI `security` job |
-| T13 | Tampered release binary | Developer ID signing, notarization, updater signature verification | Release checklist |
+| T13 | Tampered release binary | Developer ID signing, notarization, updater signature verification | Release checklist; `release.yml` checks the signature, team, hardened runtime, Gatekeeper and both notarization tickets before drafting ([08-releasing.md](08-releasing.md)) |
 | T14 | ACP child process abuse (fork bombs, lingering processes) | Process group per run; kill on cancel; resource limits; env scrubbed to explicit allowlist | TP-ACP-05, EV-STOP-02 |
 | T15 | Sync server reads user data | E2E encryption; server only sees ciphertext; keys never sync | TP-SYNC-* (v1.1) |
 | T16 | Using unofficial consumer-agent wrappers leaks account credentials / breaks ToS | Product rule ADR-005: not supported | Review gate |

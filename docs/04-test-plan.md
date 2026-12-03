@@ -690,7 +690,7 @@ Measured nightly on the bundled e2e app (`native/CorralE2E/UITests/PerformanceTe
 ## 8. Environments and secrets in CI
 - PR CI uses **no real keys**: cassettes and fakes only. Forked PRs can't reach protected environments.
 - `live-smoke` environment: one separate low-limit key per provider (for Anthropic, a key in a workspace with its own spend limit), usable only from `main` (a deployment branch rule), by `.github/workflows/live-smoke.yml` nightly and on demand, never on a pull request. Not required reviewers: those would hold every nightly run until someone approved it. The keys reach `examples/live_smoke.rs` as environment variables; this is the one place a key comes from anywhere but the Keychain, since CI has none.
-- `release` environment: signing and notarization credentials; manual approval by a code owner.
+- `release` environment: signing and notarization credentials; manual approval by a code owner; only `v*` tags may use it. Used by `.github/workflows/release.yml`, which fails closed on a version mismatch, another team's or a non-Developer ID signature, no hardened runtime, `get-task-allow`, a Gatekeeper refusal, a missing notarization ticket, missing Shortcuts metadata or shader, or the e2e build ([08-releasing.md](08-releasing.md)).
 
 ## 9. Release checklist (v1.0)
 - [ ] All PR gates + nightly suites green for 7 consecutive days
