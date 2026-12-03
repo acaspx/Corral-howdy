@@ -1,0 +1,161 @@
+# The update feeds (M8 item 2; decided 2026-12-03, docs/08-releasing.md). Publishing a Corral
+# release (the draft release.yml made) points the update feeds at it, so copies of Corral offer it
+# at their next daily check:
+# - the GitHub feeds, `stable.json` and `beta.json` on the rolling `updates` release, which Corral
+#   reads first; and
+# - the website feeds, for studioacas.com/corral/updates, which Corral reads when GitHub can't be
+#   reached. They're kept as this run's `website-updates` artifact, with the archive, for the
+#   owner to put on the site.
+#
+# A release with a pre-release version (0.2.0-beta.1) goes to the beta feed only; a release goes to
+# the stable feed, and to the beta feed when it's newer than the beta there.
+#
+# Hardening, as in release.yml:
+# - Runs only when a release is published, which takes write access; never on a pull request.
+# - It builds the feed tool from the tag being published, never from a branch.
+# - Values from the release (tag, notes, date) reach the script only through env, never pasted
+#   into it.
+# - It fails closed: a tag that isn't a version, a pre-release flag that doesn't match the version,
+#   a missing archive or signature, a damaged feed, or a release older than its feed stops it
+#   before any feed changes.
+name: publish updates
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-feeds
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  feeds:
+    name: point the update feeds at the release
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # the `updates` release's feeds
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+      PRERELEASE: ${{ github.event.release.prerelease }}
+      PUBLISHED_AT: ${{ github.event.release.published_at }}
+      NOTES: ${{ github.event.release.body }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: The release
+        run: |
+          version="${TAG#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$TAG isn't a version"
+            exit 1
+          fi
+          case "$version" in
+            *-*) want=true ;;
+            *) want=false ;;
+          esac
+          if [ "$PRERELEASE" != "$want" ]; then
+            echo "::error::$TAG is marked pre-release=$PRERELEASE; a version with a pre-release part must be a pre-release, and only it"
+            exit 1
+          fi
+          name="Corral-$version-macos-arm64.app.tar.gz"
+          dir="$RUNNER_TEMP/release"
+          mkdir -p "$dir"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+            --pattern "$name" --pattern "$name.sig"
+          test -s "$dir/$name" || { echo "::error::the release has no $name"; exit 1; }
+          test -s "$dir/$name.sig" || { echo "::error::the release has no $name.sig"; exit 1; }
+          printf '%s\n' "$NOTES" > "$dir/notes.md"
+          {
+            echo "ARCHIVE=$name"
+            echo "RELEASE_DIR=$dir"
+          } >> "$GITHUB_ENV"
+
+      # The feeds as they stand. No `updates` release yet means no feeds yet; any other failure
+      # stops here.
+      - name: The feeds as they stand
+        run: |
+          current="$RUNNER_TEMP/current"
+          mkdir -p "$current"
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/updates" > "$RUNNER_TEMP/updates.json" 2> "$RUNNER_TEMP/updates.err"; then
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/updates.err"; then
+              echo "No updates release yet; this makes the first feeds."
+              echo "UPDATES_RELEASE=missing" >> "$GITHUB_ENV"
+            else
+              cat "$RUNNER_TEMP/updates.err"
+              echo "::error::couldn't read the updates release"
+              exit 1
+            fi
+          else
+            for feed in stable.json beta.json; do
+              if jq -e --arg f "$feed" 'any(.assets[]; .name == $f)' "$RUNNER_TEMP/updates.json" > /dev/null; then
+                gh release download updates --repo "$GITHUB_REPOSITORY" --dir "$current" --pattern "$feed"
+              fi
+            done
+            echo "UPDATES_RELEASE=present" >> "$GITHUB_ENV"
+          fi
+          echo "CURRENT=$current" >> "$GITHUB_ENV"
+          ls -l "$current"
+
+      - run: rustup toolchain install && rustup show active-toolchain
+
+      - name: Write the feeds
+        run: |
+          out="$RUNNER_TEMP/feeds"
+          cargo run --locked -q -p corral-update --bin corral-update-feeds -- \
+            --tag "$TAG" --archive "$ARCHIVE" --signature "$RELEASE_DIR/$ARCHIVE.sig" \
+            --notes "$RELEASE_DIR/notes.md" --date "$PUBLISHED_AT" \
+            --current "$CURRENT" --out "$out"
+          for f in "$out"/github/*.json; do
+            echo "== $f"
+            jq . "$f"
+          done
+          echo "OUT=$out" >> "$GITHUB_ENV"
+
+      - name: Publish the GitHub feeds
+        run: |
+          shopt -s nullglob
+          feeds=("$OUT"/github/*.json)
+          if [ "${#feeds[@]}" = 0 ]; then
+            echo "::error::no feeds were written"
+            exit 1
+          fi
+          if [ "$UPDATES_RELEASE" = missing ]; then
+            gh release create updates --repo "$GITHUB_REPOSITORY" --latest=false \
+              --title "Update feeds" \
+              --notes "Corral's update feeds. Written by publish-updates.yml when a release is published; not a release to download." \
+              "${feeds[@]}"
+          else
+            gh release upload updates --repo "$GITHUB_REPOSITORY" --clobber "${feeds[@]}"
+          fi
+
+      - name: Gather the website feeds
+        run: |
+          site="$RUNNER_TEMP/website-updates"
+          mkdir -p "$site"
+          cp "$OUT"/website/*.json "$site/"
+          cp "$RELEASE_DIR/$ARCHIVE" "$RELEASE_DIR/$ARCHIVE.sig" "$site/"
+          ls -l "$site"
+          {
+            echo "### Website feeds"
+            echo "Put the files in the website-updates artifact in studioacas.com/corral/updates/."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: website-updates
+          path: ${{ runner.temp }}/website-updates
+          if-no-files-found: error
+          retention-days: 90
