@@ -218,7 +218,7 @@ Voice eval runs:
 **Exit:** native smoke tests green on the macOS CI runner; critical approvals require LocalAuthentication.
 
 ## M8: Release v1.0 (~1.5 weeks)
-1. Developer ID signing + notarization in CI (secrets in protected environment)
+1. Developer ID signing + notarization in CI (secrets in protected environment). The workflow ✅ 2026-12-03 ([08-releasing.md](08-releasing.md)): a v* tag, approved, builds, signs as Anton Castro (personal membership), notarizes with an App Store Connect key, checks and drafts a GitHub Release; the owner adds the secrets and cuts the first release
 2. Updater with signature verification; staged rollout channel (beta → stable)
 3. Homebrew cask; GitHub Releases with SBOM + artifact attestations
 4. Onboarding: first agent in < 3 min (provider pick → key → first task). The welcome flow ✅ 2026-12-02 (TP-ONB-01..10): until it's done, the main window shows it instead of the settings page; pick Grok, Claude, Muse Spark, GPT, Claude Code or a custom agent, connect it (each provider's key page a click away), and send a suggested first task, then watch it in the corral. Still to do: time a real first launch against the 3 minutes
