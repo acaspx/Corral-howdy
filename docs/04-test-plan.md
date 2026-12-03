@@ -445,11 +445,14 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-GLASS-05** Idle corral schedules zero frames (TimelineView paused)
 - **TP-GLASS-06** A build with `--features native` has `CorralGlass.metallib` beside its binary (a fresh clone's `tauri dev` included), compiled by the build script with `xcrun metal`; without the Metal toolchain the build warns how to install it and the corral draws plain glass (`apps/desktop/src-tauri/tests/corral_shader.rs`, CI's native job). The packaged .app's copy in `Contents/Resources` comes with packaging (M8)
 - **TP-PLACE-01** Bottom center of `visibleFrame` with the Dock at bottom, left, right and hidden
-- **TP-PLACE-02** Follows the menu-bar display; honors pinning on multi-display
+- **TP-PLACE-02** Follows the menu-bar display; honors pinning on multi-display (`CorralDisplayTests.swift`)
 - **TP-PLACE-03** Clicking a drop does not take focus from the frontmost app
 - **TP-PLACE-04** The corral panel can become key (prompt bar, hover card keys) but never main
 - **TP-PLACE-05** Default placement uses the menu-bar display, not the key window's display
 - **TP-PLACE-06** The corral and the card act on the first click, even while another app is in front
+- **TP-PLACE-07** A pinned display that's unplugged sends the corral to the menu bar's display, and it goes back when the display returns; the pin is matched by the display's UUID, so a rename keeps it (`CorralDisplayTests.swift`)
+- **TP-PLACE-08** The display choice is remembered; nothing saved, or anything damaged or oversized, means follow the menu bar
+- **TP-PLACE-09** The right-click menu offers Follow the menu bar, then each display, checked on the choice; two with the same name are told apart; an unplugged pin stays listed, checked, as not connected; with one display and no pin there's no section
 - **TP-SHAPE-08** Duplicate agent IDs are shown once, keeping the highest-ranked
 - **TP-SHAPE-09** The morph never traps on duplicate IDs
 - **TP-SHAPE-10** Morph timing follows real time: settle times at 60 Hz and 120 Hz are within 20%
