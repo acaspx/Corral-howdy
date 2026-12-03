@@ -47,6 +47,10 @@ final class CorralBridgeModel: ObservableObject {
     @Published var links = CorralLinks(muse: false, dot: nil)
     /// Where the corral sits; the user's choice, remembered across launches.
     @Published var level = CorralLevel.load()
+    /// Which display it's on; the user's choice, remembered across launches (TP-PLACE-02).
+    @Published var display = CorralDisplayChoice.load()
+    /// The Mac's displays, menu bar first, for the right-click menu; read again when they change.
+    @Published var displays: [CorralDisplay] = []
     /// The prompt bar's shortcut; the user's choice, remembered across launches.
     @Published var summonKey = CorralSummonKey.load()
     /// Bumped to put keyboard focus on a drop (TP-A11Y-01).
@@ -86,6 +90,9 @@ struct CorralBridgeRoot: View {
         .contextMenu {
             CorralLevelMenu(current: model.level) { level in
                 MainActor.assumeIsolated { CorralBridge.setLevel(level) }
+            }
+            CorralDisplayMenu(model: CorralDisplayMenuModel(choice: model.display, displays: model.displays)) { choice in
+                MainActor.assumeIsolated { CorralBridge.setDisplay(choice) }
             }
             CorralSummonMenu(current: model.summonKey, taken: model.summonKeyTaken) { key in
                 MainActor.assumeIsolated { CorralBridge.setSummonKey(key) }
@@ -179,7 +186,8 @@ enum CorralBridge {
         model.talkKeyTaken = !talk.register(model.talkKey)
         place()
         panel.orderFrontRegardless()
-        // Displays plugged in, unplugged or rearranged: put the corral back at the bottom centre.
+        // Displays plugged in, unplugged or rearranged: put the corral back at the bottom centre of
+        // its display, which may now be another one (TP-PLACE-07).
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { CorralBridge.place() }
@@ -371,6 +379,13 @@ enum CorralBridge {
         panel?.apply(level: raised ? model.level.whileBarOpen : model.level)
     }
 
+    /// The user picked which display the corral is on (TP-PLACE-02).
+    static func setDisplay(_ choice: CorralDisplayChoice) {
+        model.display = choice
+        choice.save()
+        place()
+    }
+
     /// The user picked the prompt bar's shortcut.
     static func setSummonKey(_ key: CorralSummonKey) {
         model.summonKey = key
@@ -438,8 +453,20 @@ enum CorralBridge {
         }
     }
 
+    /// Puts the corral at the bottom centre of its display: the pinned one while it's connected,
+    /// otherwise the one with the menu bar (TP-PLACE-02, 07). Its card, trace tree and prompt bar
+    /// follow the panel's screen: when the corral moves to another display, an open card and the
+    /// prompt bar close (a waiting checkpoint stays on its drop), and the trace tree moves with it.
     static func place() {
-        panel?.place(canvas: CorralLayout.layout(rankedIDs: model.agents.map(\.id)).canvas)
+        model.displays = CorralDisplay.connected()
+        let screen = CorralDisplay.screen(for: model.display)
+        let moved = panel?.screen != nil && panel?.screen != screen
+        panel?.place(canvas: CorralLayout.layout(rankedIDs: model.agents.map(\.id)).canvas, on: screen)
+        if moved {
+            cards?.dismiss()
+            bar?.close()
+            showTrace()
+        }
     }
 }
 

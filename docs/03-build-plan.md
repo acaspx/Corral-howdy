@@ -208,7 +208,7 @@ Voice eval runs:
 
 ## M7: Native extras (~1.5 weeks; after M4)
 (The corral panel, hover cards and trace tree moved into M4.)
-1. Multi-display behavior (the level setting shipped early: desktop by default, chosen from the corral's right-click menu)
+1. Multi-display behavior (the level setting shipped early: desktop by default, chosen from the corral's right-click menu). ✅ 2026-12-02 (TP-PLACE-02, 07..09): follow the menu bar or pin a display from the right-click menu; an unplugged display sends the corral to the menu bar's until it's back
 2. Polish pass on glass motion against the brand spec
 3. Actionable notifications (Approve / Deny / Open) wired to the nonce-bound IPC (✅ 2026-11-22, in M4: TP-CHK-22..25)
 4. Touch ID for critical checkpoints (on the card ✅ 2026-11-18, in M2; from a notification, Open pins the card, where Touch ID approves ✅ 2026-11-22)
