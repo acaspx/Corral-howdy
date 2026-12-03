@@ -1,0 +1,176 @@
+# The release build (M8 item 1; decided 2026-12-03, docs/08-releasing.md). Pushing a version tag
+# (v0.1.0) builds Corral, signs it with the owner's Developer ID, has Apple notarize it, checks the
+# result, and makes a draft GitHub Release. Nothing is public until the owner publishes the draft.
+#
+# Hardening, as in ci.yml:
+# - Runs only on a v* tag push, never on a pull request, so a PR can't reach the credentials.
+# - The credentials live in the `release` environment: a code owner approves each run, and only
+#   v* tags may use it (a deployment rule). The notary key is written to the runner's temp folder
+#   for this job only and deleted at the end; nothing prints a secret.
+# - No caches: a release builds from nothing, so nothing a pull request wrote can reach it.
+# - Every run step uses bash with -eo pipefail; actions are pinned to full commit SHAs (T12).
+# - It fails closed: a tag that doesn't match the app's version, a signature from another team,
+#   no hardened runtime, a debugger entitlement, a missing notarization ticket, missing Shortcuts
+#   metadata or shader, or an e2e build each stop the release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: signed, notarized build (draft release)
+    runs-on: macos-26
+    environment: release
+    timeout-minutes: 90
+    permissions:
+      contents: write # the draft release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tag matches the app's version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          app_version="$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)"
+          if [ "$version" != "$app_version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME doesn't match the app's version $app_version (tauri.conf.json)"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: The runner
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      # The corral's shader needs Apple's Metal toolchain, a separate download since Xcode 26.
+      - name: The Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+
+      - run: rustup toolchain install && rustup show active-toolchain
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+
+      - name: The notary key, for this job only
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -z "$APPLE_API_KEY_P8" ]; then
+            echo "::error::the release environment has no APPLE_API_KEY_P8"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/notary-key.p8"
+          umask 077
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      # Tauri imports the certificate into a temporary keychain, signs with the hardened runtime and
+      # Entitlements.plist, notarizes the app with the App Store Connect key, and staples it.
+      - name: Build, sign and notarize
+        working-directory: apps/desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+        run: |
+          pnpm tauri build --ci --bundles app,dmg --features native \
+            --config "$GITHUB_WORKSPACE/apps/desktop/src-tauri/tauri.release.conf.json"
+
+      - name: Notarize and staple the disk image
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+        run: |
+          shopt -s nullglob
+          dmgs=(target/release/bundle/dmg/*.dmg)
+          if [ "${#dmgs[@]}" != 1 ]; then
+            echo "::error::expected one disk image, found ${#dmgs[@]}"
+            exit 1
+          fi
+          dmg="${dmgs[0]}"
+          result="$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout 45m --output-format json)"
+          status="$(jq -r .status <<<"$result")"
+          echo "notarization: $status"
+          if [ "$status" != Accepted ]; then
+            echo "::error::Apple didn't accept the disk image ($status); see notarytool log $(jq -r .id <<<"$result")"
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          echo "DMG=$dmg" >> "$GITHUB_ENV"
+
+      - name: Check what will ship
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          app="target/release/bundle/macos/Corral.app"
+          info="$(codesign -dv --verbose=2 "$app" 2>&1)"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          team="$(awk -F= '/^TeamIdentifier=/ {print $2}' <<<"$info")"
+          if [ -z "$APPLE_TEAM_ID" ] || [ "$team" != "$APPLE_TEAM_ID" ]; then
+            echo "::error::signed by team '$team', not the release environment's APPLE_TEAM_ID"
+            exit 1
+          fi
+          if ! grep -q 'Authority=Developer ID Application:' <<<"$info"; then
+            echo "::error::not signed with a Developer ID Application certificate"
+            exit 1
+          fi
+          if ! grep -Eq '^CodeDirectory .*flags=.*runtime' <<<"$info"; then
+            echo "::error::no hardened runtime"
+            exit 1
+          fi
+          entitlements="$(codesign -d --entitlements - --xml "$app" 2>/dev/null)"
+          if grep -q 'get-task-allow' <<<"$entitlements"; then
+            echo "::error::the app can be debugged (get-task-allow)"
+            exit 1
+          fi
+          spctl --assess --type execute --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          xcrun stapler validate "$DMG"
+          test -s "$app/Contents/Resources/Metadata.appintents/extract.actionsdata" \
+            || { echo "::error::no Shortcuts metadata in the app"; exit 1; }
+          test -s "$app/Contents/Resources/CorralGlass.metallib" \
+            || { echo "::error::no shader for the corral in the app"; exit 1; }
+          bin="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")"
+          scripts/ci/no_e2e_in_release.sh "$app/Contents/MacOS/$bin"
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          name="Corral-$VERSION-macos-arm64"
+          ditto -c -k --keepParent target/release/bundle/macos/Corral.app "$out/$name.zip"
+          cp "$DMG" "$out/$name.dmg"
+          (cd "$out" && shasum -a 256 "$name.dmg" "$name.zip" > SHA256SUMS)
+          cat "$out/SHA256SUMS"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Corral $VERSION" --generate-notes \
+            "$out/$name.dmg" "$out/$name.zip" "$out/SHA256SUMS"
+
+      - name: Delete the notary key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/notary-key.p8"
