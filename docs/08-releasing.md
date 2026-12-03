@@ -49,6 +49,11 @@ None of these goes in the repository or a log. To rotate one, replace the secret
    - Put the private key's text and its password in the `release` environment as the two secrets above.
    - Put the public key, `~/.tauri/corral-updates.key.pub`, in `apps/desktop/src-tauri/tauri.conf.json` as `plugins.updater.pubkey`, in a pull request. It isn't secret.
    - Keep a copy of the private key somewhere safe, such as your password manager. **Losing it means no copy of Corral can update again**: everyone would have to download the next release by hand.
+5. **Homebrew tap.**
+   - Create a public repository named `acaspx/homebrew-corral`. It can start empty; the first release writes `Casks/corral.rb`.
+   - Make a fine-grained personal access token (GitHub: Settings > Developer settings > Fine-grained tokens): repository access **Only select repositories**, `acaspx/homebrew-corral`; permission **Contents: Read and write**, and nothing else. The longest expiry GitHub allows is a year; note when it runs out.
+   - Create a `homebrew` environment: no reviewers (it runs once a release is published, which you've already approved), deployment branches and tags **Selected** with the tag rule `v*`, and the token as its secret `HOMEBREW_TAP_TOKEN`.
+   - When the token expires, the cask step fails and says so; make a new one and replace the secret.
 
 ## Cutting a release
 
@@ -61,8 +66,8 @@ None of these goes in the repository or a log. To rotate one, replace the secret
    - signs with the hardened runtime and `Entitlements.plist` (the microphone, for push-to-talk, and nothing else);
    - notarizes and staples both the app and the disk image;
    - checks the result.
-5. **Read the draft release** it makes, with `Corral-<version>-macos-arm64.dmg`, the same app as a `.zip`, the update archive (`.app.tar.gz`) and its signature (`.sig`), and `SHA256SUMS`. Then publish it.
-6. **Publishing points the updates at it** (`.github/workflows/publish-updates.yml`, below). Then download the run's `website-updates` artifact and put its files in studioacas.com/corral/updates/.
+5. **Read the draft release** it makes, with `Corral-<version>-macos-arm64.dmg`, the same app as a `.zip`, the update archive (`.app.tar.gz`) and its signature (`.sig`), the SBOM (`.sbom.cdx.json`), and `SHA256SUMS`. Then publish it.
+6. **Publishing points the updates at it** (`.github/workflows/publish-updates.yml`, below), and for a release rewrites the Homebrew cask. Then download the run's `website-updates` artifact and put its files in studioacas.com/corral/updates/.
 
 A beta is a tag with a pre-release part, such as `v0.2.0-beta.1` (with the same version in `tauri.conf.json`). Its draft is marked pre-release; publishing it offers it only to those with beta updates on.
 
@@ -78,6 +83,37 @@ Any one of these failing stops the release:
 - It isn't the e2e build (`scripts/ci/no_e2e_in_release.sh`).
 - `tauri.conf.json` has the update public key, and the release environment the private one.
 - The update archive holds only `Corral.app`, signed by `APPLE_TEAM_ID` and notarized.
+- The SBOM lists Corral's dependencies from both lockfiles.
+- The disk image, zip and update archive carry attestations from `release.yml` for this tag, and the disk image one for its SBOM (`gh attestation verify`, as below).
+
+## Homebrew
+
+Decided 2026-12-03 (M8 item 3): Corral's cask lives in its own tap, `acaspx/homebrew-corral`, so installing is one command:
+
+```
+brew install --cask acaspx/corral/corral
+```
+
+- It installs the notarized disk image from the GitHub release, after checking its SHA-256.
+- Only releases go in it, never betas; beta updates are a setting inside Corral.
+- It says `auto_updates true`: Corral updates itself, so `brew upgrade` leaves it alone unless run with `--greedy`.
+- It needs macOS 26 on Apple silicon.
+- `brew uninstall --zap --cask corral` also deletes Corral's settings, store and caches. The keys stay in the Keychain, under Corral's entries, until you delete them in Keychain Access.
+
+When a release is published, `publish-updates.yml` checks the disk image against `SHA256SUMS`, builds `corral-cask` from the tag, and writes `Casks/corral.rb` in the tap. A release older than the cask, or a damaged cask, stops it. The cask is written whole each time, so an edit made in the tap lasts only until the next release.
+
+Homebrew's own catalog (`brew install --cask corral`, with no tap) takes apps once they're well known. That's a later step.
+
+## Checking a download
+
+Each release has an SBOM, `Corral-<version>-macos-arm64.sbom.cdx.json` (CycloneDX). It lists every package in `Cargo.lock` and `pnpm-lock.yaml`, build and test tools included.
+
+GitHub keeps signed attestations that `release.yml` built the disk image, the zip and the update archive from the release's tag, and that the SBOM belongs to the disk image. Anyone can check them:
+
+```
+gh attestation verify Corral-0.2.0-macos-arm64.dmg --repo acaspx/Corral-howdy
+gh attestation verify Corral-0.2.0-macos-arm64.dmg --repo acaspx/Corral-howdy --predicate-type https://cyclonedx.org/bom
+```
 
 ## Updates
 
@@ -105,5 +141,5 @@ To take an update back, publish a newer version. A feed never goes back a versio
 ## Not yet
 
 - **Website feeds by themselves:** studioacas.com is updated by hand from the `website-updates` artifact. Until it is, the website feeds lag, which only matters when GitHub can't be reached.
-- **Homebrew cask and SBOM** (M8 item 3).
+- **An SBOM of only what ships:** the SBOM reads the lockfiles, so it also lists build and test tools. One drawn from the built app would list fewer.
 - **Intel Macs:** the build is Apple silicon only, as macOS 26 Macs mostly are. A universal build can come later if it's needed.
