@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+pub mod cask;
+
 /// Where GitHub serves the feeds: the assets of a release tagged `updates`.
 pub const GITHUB_FEED: &str = "https://github.com/acaspx/Corral-howdy/releases/download/updates";
 /// Where the owner's website serves them, if GitHub can't be reached.
@@ -42,6 +44,15 @@ pub enum UpdateError {
     /// A manifest with no archive for this Mac.
     #[error("the manifest for {0} has no {PLATFORM} archive")]
     NoArchive(String),
+    /// A beta or a build, where only a release goes (the Homebrew cask).
+    #[error("{0} is a beta or a build; only a release like 0.2.0 goes in the Homebrew cask")]
+    NotARelease(String),
+    /// A SHA-256 that isn't 64 lowercase hex digits.
+    #[error("{0:?} isn't a SHA-256 checksum")]
+    Checksum(String),
+    /// A file that should have said its version and didn't.
+    #[error("{0}")]
+    Damaged(String),
 }
 
 /// A version, with or without a leading `v`.

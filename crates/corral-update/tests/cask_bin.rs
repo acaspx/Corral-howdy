@@ -35,21 +35,37 @@ fn tp_brew_04_writes_the_first_cask_and_the_next() {
     let dir = scratch();
     let out = dir.join("corral.rb");
     let first = run("v0.2.0", SUM, &dir.join("none.rb"), &out);
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
     let text = std::fs::read_to_string(&out).expect("cask");
     assert!(text.contains("  version \"0.2.0\"\n"), "{text}");
 
     let next = dir.join("next.rb");
     let second = run("v0.3.0", SUM, &out, &next);
-    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
-    assert!(std::fs::read_to_string(&next).expect("cask").contains("  version \"0.3.0\"\n"));
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert!(
+        std::fs::read_to_string(&next)
+            .expect("cask")
+            .contains("  version \"0.3.0\"\n")
+    );
 }
 
 #[test]
 fn tp_brew_04_a_beta_an_older_release_or_a_bad_checksum_writes_nothing() {
     let dir = scratch();
     let current = dir.join("corral.rb");
-    assert!(run("v0.3.0", SUM, &dir.join("none.rb"), &current).status.success());
+    assert!(
+        run("v0.3.0", SUM, &dir.join("none.rb"), &current)
+            .status
+            .success()
+    );
     for (tag, sum) in [("v0.4.0-beta.1", SUM), ("v0.2.0", SUM), ("v0.4.0", "abc")] {
         let out = dir.join("out.rb");
         let r = run(tag, sum, &current, &out);

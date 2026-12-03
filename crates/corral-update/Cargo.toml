@@ -1,6 +1,6 @@
 [package]
 name = "corral-update"
-description = "Corral's update feeds and channels: what a published release puts in each feed, where the app looks, and when it checks or restarts."
+description = "Corral's update feeds, channels and Homebrew cask: what a published release puts in each feed and the cask, where the app looks, and when it checks or restarts."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
