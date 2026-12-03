@@ -5,6 +5,7 @@
       "files": {
         "Resources/CorralGlass.metallib": "../../../target/release/CorralGlass.metallib"
       }
-    }
+    },
+    "createUpdaterArtifacts": true
   }
 }

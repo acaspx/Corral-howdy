@@ -56,6 +56,7 @@ use crate::prompt_bar_feed;
 use crate::provider_tools::ProviderTools;
 use crate::touch_id::{Finished, TouchIdDesk};
 use crate::traces::Traces;
+use crate::updates::Updates;
 use corral_adapters::agent::{MessagesAgent, ProviderTool, ResponsesAgent, ToolSetup};
 use corral_adapters::catalog::{
     AgentRouter, CliAgent, ModelChoice, Rebuilt, Switched, agent_for, models,
@@ -607,6 +608,12 @@ pub fn start(app: &AppHandle) -> Result<Corral, native::NativeError> {
                 controls: Arc::clone(controls),
                 traces: Arc::clone(app.state::<Arc<Traces>>().inner()),
             }));
+    }
+    // Updates never restart Corral while an agent is working (TP-UPD-09).
+    if let Some(supervisor) = &corral.supervisor {
+        let supervisor = supervisor.clone();
+        app.state::<Arc<Updates>>()
+            .attach(Arc::new(move || supervisor.running()));
     }
     // A rename in the agent editor shows on the agent's card at once (TP-AED-06).
     let told = corral.clone();

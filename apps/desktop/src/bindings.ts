@@ -760,3 +760,47 @@ agent: string,
  * Its name now.
  */
 name: string, };
+
+export type UpdateView = {
+/**
+ * The version running now.
+ */
+current: string,
+/**
+ * Whether this build updates itself (it has the update key built in).
+ */
+enabled: boolean,
+/**
+ * Whether beta updates are on.
+ */
+beta: boolean,
+/**
+ * What the last check found, if anything.
+ */
+available: Found | null,
+/**
+ * When a check last worked, in ms since the epoch.
+ */
+checkedAtMs: number | null,
+/**
+ * Why the last check failed, or the settings couldn't be read or saved.
+ */
+error: string | null,
+/**
+ * Agents working now.
+ */
+working: number,
+/**
+ * Whether the update can install now: there is one, and no agent is working.
+ */
+canInstall: boolean, };
+
+export type Found = {
+/**
+ * Its version.
+ */
+version: string,
+/**
+ * What changed.
+ */
+notes: string, };

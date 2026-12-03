@@ -44,5 +44,10 @@
         "Resources/Metadata.appintents": "../../../native/CorralNative/.build/appintents/Metadata.appintents"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": ""
+    }
   }
 }

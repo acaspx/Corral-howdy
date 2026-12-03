@@ -23,6 +23,7 @@ use crate::mcp_servers::{
 use crate::onboarding::{FirstAgent, OnboardingStatus};
 use crate::provider_tools::{ProviderToolChoice, ProviderToolsView};
 use crate::traces::{RunListItem, RunListOutcome, RunTrace};
+use crate::updates::{Found, UpdateView};
 use corral_adapters::agent::ProviderTool;
 use corral_core::trace_view::{Attribute, Span, SpanKind, SpanStatus, TraceView};
 use corral_secrets::{KeyStatus, Provider};
@@ -77,6 +78,8 @@ pub fn typescript() -> String {
         ChangeView::decl(&cfg),
         OnboardingStatus::decl(&cfg),
         FirstAgent::decl(&cfg),
+        UpdateView::decl(&cfg),
+        Found::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust types by apps/desktop/src-tauri/src/bindings.rs (TP-IPC-06).\n\
