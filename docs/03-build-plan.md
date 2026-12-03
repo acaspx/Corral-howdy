@@ -212,7 +212,7 @@ Voice eval runs:
 2. Polish pass on glass motion against the brand spec
 3. Actionable notifications (Approve / Deny / Open) wired to the nonce-bound IPC (✅ 2026-11-22, in M4: TP-CHK-22..25)
 4. Touch ID for critical checkpoints (on the card ✅ 2026-11-18, in M2; from a notification, Open pins the card, where Touch ID approves ✅ 2026-11-22)
-5. App Intents (Shortcuts: "Deploy Scout with …")
+5. App Intents (Shortcuts: "Deploy Scout with …"). Spike S7 (2026-12-02, [S7-app-intents.md](spikes/S7-app-intents.md)) found it works outside Xcode with the metadata step run by hand and a Team ID signature. First actions (TP-INT-01..05): Open Corral, Stop all agents, Get an agent's status; none starts a task
 6. WidgetKit widget: a read-only corral status glance (ship only if S1 says it's clean)
 
 **Exit:** native smoke tests green on the macOS CI runner; critical approvals require LocalAuthentication.

@@ -481,6 +481,14 @@ Decided 2026-12-02: until onboarding is done, the main window shows a welcome fl
 - **TP-ONB-09** The first task is filled in ("Tell me what you can do in Corral, in three lines."), editable, and asks which agent when there are several; once sent the flow says where to watch it; a refused one says why and stays
 - **TP-ONB-10** The window shows the flow until onboarding is done, and the settings page once it is, or if the core can't say; Skip setup finishes it (`apps/desktop/src/App.onboarding.test.tsx`)
 
+### Shortcuts (M7 item 5; Spike S7)
+Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None starts a task.
+- **TP-INT-01** Get an agent's status says it in a sentence and passes on a short value (`available`, `working`, `paused`, `waiting on you`, `done`, `failed`); a linked app's is the status you set, said as yours, or `unknown` (`CorralShortcutsTests.swift`)
+- **TP-INT-02** Stop all says how many agents it stops ("Stopping Grok.", "Stopping 3 agents.") or "No agent was working."; it sends the same Stop all as the right-click menu, only when something is working, paused or waiting on you
+- **TP-INT-03** The agents offered are the corral's drops, in its order; found by ID (one that left the corral is dropped) or by name
+- **TP-INT-04** An agent that left the corral is an error, not a guess; an action waits up to 15 s for the corral and its first roster, then says Corral didn't start in time
+- **TP-INT-05** A release bundle carries `Metadata.appintents` with the three actions; `appintentsmetadataprocessor` is run by `native/CorralNative/Support/appintents-metadata.sh`, which fails the bundle when the constants or the linker's record are missing or an action isn't there (run by every release `tauri build`, so the nightly UI workflow). By hand, on a build signed with a Team ID: the actions show in the Shortcuts editor and run
+
 ### Linked apps (ADR-005)
 - **TP-LINK-01** Consumer Muse and your dot appear as linked drops with their own IDs (never an agent Corral runs); Open goes to a fixed HTTPS URL on the app's own site; nothing is linked by default
 - **TP-LINK-02** The user's choices (Muse on or off; your dot off or one of its looks) are saved in Corral's folder as plain JSON, whole or not at all; a damaged or oversized file is an error, not a guess
