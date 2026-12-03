@@ -52,6 +52,10 @@ const MAIN_WINDOW_PERMISSIONS: &[&str] = &[
     "allow-finish-onboarding",
     "allow-first-task",
     "allow-open-key-page",
+    "allow-update-status",
+    "allow-check-for-updates",
+    "allow-set-beta-updates",
+    "allow-install-update",
 ];
 
 fn main_window_capability() -> serde_json::Value {

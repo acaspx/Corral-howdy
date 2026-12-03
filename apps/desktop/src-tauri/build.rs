@@ -47,6 +47,10 @@ const COMMANDS: &[&str] = &[
     "finish_onboarding",
     "first_task",
     "open_key_page",
+    "update_status",
+    "check_for_updates",
+    "set_beta_updates",
+    "install_update",
 ];
 
 fn main() {

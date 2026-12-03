@@ -41,6 +41,7 @@ pub mod mcp_servers;
 pub mod onboarding;
 pub mod provider_tools;
 pub mod traces;
+pub mod updates;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -187,6 +188,9 @@ pub fn run() {
         // The Open panel for an agent manifest, opened from Rust only (`manifest_import`): the
         // window is granted none of the plugin's commands.
         .plugin(tauri_plugin_dialog::init())
+        // The updater checks each archive against the public key in tauri.conf.json before
+        // installing it. The window can't call its commands: no capability grants them.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(keys)
         .manage(checker)
         .invoke_handler(tauri::generate_handler![
@@ -232,6 +236,10 @@ pub fn run() {
             onboarding::finish_onboarding,
             onboarding::first_task,
             onboarding::open_key_page,
+            updates::update_status,
+            updates::check_for_updates,
+            updates::set_beta_updates,
+            updates::install_update,
         ])
         .setup(|app| {
             let show = MenuItem::with_id(app, MENU_SHOW, "Show Corral", true, None::<&str>)?;
@@ -323,6 +331,16 @@ pub fn run() {
                 eprintln!("corral: {problem}; Claude Code isn't added this time");
             }
             app.manage(std::sync::Arc::new(claude_code));
+
+            // Updates (M8 item 2): checked on launch and once a day; the corral attaches its
+            // count of working agents when it opens, so an update never restarts Corral mid-task.
+            let updates = std::sync::Arc::new(updates::Updates::open(
+                data.join("updates.json"),
+                &app.package_info().version.to_string(),
+                updates::key_built_in(app.config()),
+            ));
+            updates::start_checking(app.handle().clone(), std::sync::Arc::clone(&updates));
+            app.manage(updates);
 
             // Onboarding (M8 item 4): whether it's done; the corral attaches when it opens.
             app.manage(std::sync::Arc::new(onboarding::Onboarding::open(

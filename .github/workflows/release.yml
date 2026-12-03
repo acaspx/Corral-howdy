@@ -1,6 +1,9 @@
 # The release build (M8 item 1; decided 2026-12-03, docs/08-releasing.md). Pushing a version tag
 # (v0.1.0) builds Corral, signs it with the owner's Developer ID, has Apple notarize it, checks the
 # result, and makes a draft GitHub Release. Nothing is public until the owner publishes the draft.
+# The draft also carries the update archive and its signature (M8 item 2); publishing the draft
+# runs publish-updates.yml, which points the update feeds at it. A tag with a pre-release part
+# (v0.2.0-beta.1) makes a pre-release that only beta updates offer.
 #
 # Hardening, as in ci.yml:
 # - Runs only on a v* tag push, never on a pull request, so a PR can't reach the credentials.
@@ -11,7 +14,8 @@
 # - Every run step uses bash with -eo pipefail; actions are pinned to full commit SHAs (T12).
 # - It fails closed: a tag that doesn't match the app's version, a signature from another team,
 #   no hardened runtime, a debugger entitlement, a missing notarization ticket, missing Shortcuts
-#   metadata or shader, or an e2e build each stop the release.
+#   metadata or shader, an e2e build, no update key in the app, or an update archive that isn't
+#   the signed, notarized app each stop the release.
 name: release
 
 on:
@@ -53,6 +57,11 @@ jobs:
             echo "::error::the tag $GITHUB_REF_NAME doesn't match the app's version $app_version (tauri.conf.json)"
             exit 1
           fi
+          if ! jq -e '.plugins.updater.pubkey | type == "string" and length > 0' \
+            apps/desktop/src-tauri/tauri.conf.json > /dev/null; then
+            echo "::error::tauri.conf.json has no update public key (plugins.updater.pubkey), so this build couldn't update itself"
+            exit 1
+          fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: The runner
@@ -84,7 +93,9 @@ jobs:
           echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
 
       # Tauri imports the certificate into a temporary keychain, signs with the hardened runtime and
-      # Entitlements.plist, notarizes the app with the App Store Connect key, and staples it.
+      # Entitlements.plist, notarizes the app with the App Store Connect key, and staples it. Then it
+      # packs the app as the update archive and signs that with the update key
+      # (tauri.release.conf.json: createUpdaterArtifacts).
       - name: Build, sign and notarize
         working-directory: apps/desktop
         env:
@@ -93,7 +104,13 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::the release environment has no TAURI_SIGNING_PRIVATE_KEY"
+            exit 1
+          fi
           pnpm tauri build --ci --bundles app,dmg --features native \
             --config "$GITHUB_WORKSPACE/apps/desktop/src-tauri/tauri.release.conf.json"
 
@@ -156,6 +173,32 @@ jobs:
           bin="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")"
           scripts/ci/no_e2e_in_release.sh "$app/Contents/MacOS/$bin"
 
+      # The update archive must hold the app just checked: signed by the same team, notarized, and
+      # nothing else beside it.
+      - name: Check the update archive
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          archive="target/release/bundle/macos/Corral.app.tar.gz"
+          test -s "$archive" || { echo "::error::no update archive ($archive)"; exit 1; }
+          test -s "$archive.sig" || { echo "::error::no update signature ($archive.sig)"; exit 1; }
+          top="$(tar -tzf "$archive" | cut -d/ -f1 | sort -u)"
+          if [ "$top" != "Corral.app" ]; then
+            echo "::error::the update archive holds '$top', not just Corral.app"
+            exit 1
+          fi
+          unpacked="$RUNNER_TEMP/update-check"
+          rm -rf "$unpacked" && mkdir -p "$unpacked"
+          tar -xzf "$archive" -C "$unpacked"
+          codesign --verify --deep --strict "$unpacked/Corral.app"
+          team="$(codesign -dv --verbose=2 "$unpacked/Corral.app" 2>&1 | awk -F= '/^TeamIdentifier=/ {print $2}')"
+          if [ "$team" != "$APPLE_TEAM_ID" ]; then
+            echo "::error::the app in the update archive is signed by team '$team'"
+            exit 1
+          fi
+          xcrun stapler validate "$unpacked/Corral.app"
+          echo "UPDATE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -165,11 +208,16 @@ jobs:
           name="Corral-$VERSION-macos-arm64"
           ditto -c -k --keepParent target/release/bundle/macos/Corral.app "$out/$name.zip"
           cp "$DMG" "$out/$name.dmg"
-          (cd "$out" && shasum -a 256 "$name.dmg" "$name.zip" > SHA256SUMS)
+          cp "$UPDATE_ARCHIVE" "$out/$name.app.tar.gz"
+          cp "$UPDATE_ARCHIVE.sig" "$out/$name.app.tar.gz.sig"
+          (cd "$out" && shasum -a 256 "$name.dmg" "$name.zip" "$name.app.tar.gz" > SHA256SUMS)
           cat "$out/SHA256SUMS"
+          pre=()
+          case "$VERSION" in *-*) pre=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "Corral $VERSION" --generate-notes \
-            "$out/$name.dmg" "$out/$name.zip" "$out/SHA256SUMS"
+            "${pre[@]}" --title "Corral $VERSION" --generate-notes \
+            "$out/$name.dmg" "$out/$name.zip" "$out/$name.app.tar.gz" \
+            "$out/$name.app.tar.gz.sig" "$out/SHA256SUMS"
 
       - name: Delete the notary key
         if: always()
