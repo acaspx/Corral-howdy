@@ -496,6 +496,15 @@ Decided 2026-12-03: Corral checks on launch and once a day, asks before installi
 - **TP-UPD-11** The main window's Updates section shows the version and when it was checked, an update's version and notes with Update and restart, disabled with the reason while agents work, Check now, Get beta updates, and why a check or install failed (`apps/desktop/src/Updates.test.tsx`)
 - By hand, before v1.0: a release build updates itself from the previous release on a clean Mac, and refuses an archive whose signature doesn't verify (the release checklist)
 
+### Homebrew, SBOM and attestations (M8 item 3)
+Decided 2026-12-03: the cask lives in its own tap, `acaspx/homebrew-corral`; publishing a release rewrites it ([08-releasing.md](08-releasing.md#homebrew)).
+- **TP-BREW-01** The cask installs the notarized disk image from the release, by version and SHA-256; it needs Apple silicon and macOS 26, says `auto_updates`, and zaps Corral's files by its bundle ID; its description follows Homebrew's rules (`crates/corral-update/tests/cask.rs`)
+- **TP-BREW-02** Only a release goes in it: a beta, a build, a version with anything else in it, or a checksum that isn't 64 lowercase hex digits is refused
+- **TP-BREW-03** It never goes back a version; the same release replaces it; a cask with no version line is damaged, not a first release
+- **TP-BREW-04** `corral-cask` writes the first cask and the next; a beta, an older release or a bad checksum writes nothing (`crates/corral-update/tests/cask_bin.rs`)
+- In `release.yml`, every run: the SBOM lists packages from both lockfiles, and `gh attestation verify` accepts the disk image, zip and update archive for this tag and workflow, and the SBOM's attestation for the disk image. In `publish-updates.yml`: the disk image matches `SHA256SUMS` before the cask names it
+- By hand, before v1.0: `brew install --cask acaspx/corral/corral` on a clean Mac installs a Corral that opens without a Gatekeeper warning (the release checklist)
+
 ### Shortcuts (M7 item 5; Spike S7)
 Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None starts a task.
 - **TP-INT-01** Get an agent's status says it in a sentence and passes on a short value (`available`, `working`, `paused`, `waiting on you`, `done`, `failed`); a linked app's is the status you set, said as yours, or `unknown` (`CorralShortcutsTests.swift`)
@@ -705,7 +714,8 @@ Measured nightly on the bundled e2e app (`native/CorralE2E/UITests/PerformanceTe
 ## 8. Environments and secrets in CI
 - PR CI uses **no real keys**: cassettes and fakes only. Forked PRs can't reach protected environments.
 - `live-smoke` environment: one separate low-limit key per provider (for Anthropic, a key in a workspace with its own spend limit), usable only from `main` (a deployment branch rule), by `.github/workflows/live-smoke.yml` nightly and on demand, never on a pull request. Not required reviewers: those would hold every nightly run until someone approved it. The keys reach `examples/live_smoke.rs` as environment variables; this is the one place a key comes from anywhere but the Keychain, since CI has none.
-- `release` environment: signing and notarization credentials; manual approval by a code owner; only `v*` tags may use it. Used by `.github/workflows/release.yml`, which fails closed on a version mismatch, another team's or a non-Developer ID signature, no hardened runtime, `get-task-allow`, a Gatekeeper refusal, a missing notarization ticket, missing Shortcuts metadata or shader, the e2e build, no update public key, or an update archive that isn't the signed, notarized app ([08-releasing.md](08-releasing.md)). The update signing key is a secret there too. `.github/workflows/publish-updates.yml`, run when a release is published, needs no secret: it writes the update feeds with `GITHUB_TOKEN`, from the tag being published.
+- `release` environment: signing and notarization credentials; manual approval by a code owner; only `v*` tags may use it. Used by `.github/workflows/release.yml`, which fails closed on a version mismatch, another team's or a non-Developer ID signature, no hardened runtime, `get-task-allow`, a Gatekeeper refusal, a missing notarization ticket, missing Shortcuts metadata or shader, the e2e build, no update public key, or an update archive that isn't the signed, notarized app ([08-releasing.md](08-releasing.md)). The update signing key is a secret there too. `.github/workflows/publish-updates.yml`, run when a release is published, writes the update feeds with `GITHUB_TOKEN`, from the tag being published.
+- `homebrew` environment: `HOMEBREW_TAP_TOKEN`, a fine-grained token that can write only the contents of `acaspx/homebrew-corral`; only `v*` tags may use it. Used by `publish-updates.yml`'s cask job, for releases only.
 
 ## 9. Release checklist (v1.0)
 - [ ] All PR gates + nightly suites green for 7 consecutive days
