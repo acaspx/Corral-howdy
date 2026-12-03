@@ -23,8 +23,14 @@ fn release(version: &str) -> Manifest {
 
 #[test]
 fn tp_upd_01_versions_and_their_channels() {
-    assert_eq!(Channel::of(&parse_version("v0.2.0").expect("v")), Channel::Stable);
-    assert_eq!(Channel::of(&parse_version("0.2.0-beta.1").expect("v")), Channel::Beta);
+    assert_eq!(
+        Channel::of(&parse_version("v0.2.0").expect("v")),
+        Channel::Stable
+    );
+    assert_eq!(
+        Channel::of(&parse_version("0.2.0-beta.1").expect("v")),
+        Channel::Beta
+    );
     assert!(parse_version("0.2").is_err());
     assert!(parse_version("latest").is_err());
     assert!(parse_version("0.2.0-beta.1").expect("v") < parse_version("0.2.0").expect("v"));
@@ -73,7 +79,8 @@ fn tp_upd_03_a_manifest_is_tauri_s_format_for_this_mac() {
             }},
         })
     );
-    let back: Manifest = serde_json::from_value(serde_json::to_value(&m).expect("json")).expect("read");
+    let back: Manifest =
+        serde_json::from_value(serde_json::to_value(&m).expect("json")).expect("read");
     assert_eq!(back, m);
     let site = m.on_website().expect("site");
     assert_eq!(
@@ -85,30 +92,48 @@ fn tp_upd_03_a_manifest_is_tauri_s_format_for_this_mac() {
 #[test]
 fn tp_upd_04_a_stable_release_goes_to_both_feeds() {
     let feeds = publish(release("0.2.0"), Feeds::default()).expect("first");
-    assert_eq!(feeds.stable.as_ref().map(|m| m.version.as_str()), Some("0.2.0"));
-    assert_eq!(feeds.beta.as_ref().map(|m| m.version.as_str()), Some("0.2.0"));
+    assert_eq!(
+        feeds.stable.as_ref().map(|m| m.version.as_str()),
+        Some("0.2.0")
+    );
+    assert_eq!(
+        feeds.beta.as_ref().map(|m| m.version.as_str()),
+        Some("0.2.0")
+    );
 }
 
 #[test]
 fn tp_upd_04_a_beta_goes_only_to_the_beta_feed() {
     let feeds = publish(release("0.2.0"), Feeds::default()).expect("stable");
     let feeds = publish(release("0.3.0-beta.1"), feeds).expect("beta");
-    assert_eq!(feeds.stable.as_ref().map(|m| m.version.as_str()), Some("0.2.0"));
-    assert_eq!(feeds.beta.as_ref().map(|m| m.version.as_str()), Some("0.3.0-beta.1"));
+    assert_eq!(
+        feeds.stable.as_ref().map(|m| m.version.as_str()),
+        Some("0.2.0")
+    );
+    assert_eq!(
+        feeds.beta.as_ref().map(|m| m.version.as_str()),
+        Some("0.3.0-beta.1")
+    );
 }
 
 #[test]
 fn tp_upd_04_a_stable_fix_doesn_t_take_beta_users_back() {
     let feeds = publish(release("0.3.0-beta.1"), Feeds::default()).expect("beta");
     let feeds = publish(release("0.2.1"), feeds).expect("fix");
-    assert_eq!(feeds.stable.as_ref().map(|m| m.version.as_str()), Some("0.2.1"));
+    assert_eq!(
+        feeds.stable.as_ref().map(|m| m.version.as_str()),
+        Some("0.2.1")
+    );
     assert_eq!(
         feeds.beta.as_ref().map(|m| m.version.as_str()),
         Some("0.3.0-beta.1"),
         "the beta is newer"
     );
     let feeds = publish(release("0.3.0"), feeds).expect("the release");
-    assert_eq!(feeds.beta.as_ref().map(|m| m.version.as_str()), Some("0.3.0"));
+    assert_eq!(
+        feeds.beta.as_ref().map(|m| m.version.as_str()),
+        Some("0.3.0")
+    );
 }
 
 #[test]
@@ -131,7 +156,10 @@ fn tp_upd_04_an_older_release_on_its_own_channel_is_refused_and_the_same_one_rep
 fn tp_upd_04_a_feed_with_a_bad_version_is_an_error() {
     let mut bad = release("0.2.0");
     bad.version = "soon".into();
-    assert!(matches!(publish(bad, Feeds::default()), Err(UpdateError::Version(_))));
+    assert!(matches!(
+        publish(bad, Feeds::default()),
+        Err(UpdateError::Version(_))
+    ));
 }
 
 #[test]

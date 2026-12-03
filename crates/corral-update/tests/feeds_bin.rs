@@ -25,7 +25,13 @@ fn run(dir: &Path, tag: &str, current: &Path) -> std::process::Output {
     std::fs::write(dir.join("notes.md"), "What changed.\n").expect("notes");
     Command::new(env!("CARGO_BIN_EXE_corral-update-feeds"))
         .args(["--tag", tag])
-        .args(["--archive", &format!("Corral-{}-macos-arm64.app.tar.gz", tag.trim_start_matches('v'))])
+        .args([
+            "--archive",
+            &format!(
+                "Corral-{}-macos-arm64.app.tar.gz",
+                tag.trim_start_matches('v')
+            ),
+        ])
         .arg("--signature")
         .arg(dir.join("Corral.app.tar.gz.sig"))
         .arg("--notes")
@@ -49,11 +55,18 @@ fn tp_upd_07_the_first_release_writes_both_feeds_for_github_and_the_website() {
     let current = dir.join("current");
     std::fs::create_dir_all(&current).expect("current");
     let out = run(&dir, "v0.2.0", &current);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stable = read(&dir.join("out/github/stable.json"));
     assert_eq!(stable["version"], "0.2.0");
     assert_eq!(stable["notes"], "What changed.");
-    assert_eq!(stable["platforms"]["darwin-aarch64"]["signature"], "c2lnbmF0dXJl");
+    assert_eq!(
+        stable["platforms"]["darwin-aarch64"]["signature"],
+        "c2lnbmF0dXJl"
+    );
     assert_eq!(
         stable["platforms"]["darwin-aarch64"]["url"],
         "https://github.com/acaspx/Corral-howdy/releases/download/v0.2.0/Corral-0.2.0-macos-arm64.app.tar.gz"
@@ -78,9 +91,19 @@ fn tp_upd_07_a_beta_leaves_the_stable_feed_as_it_was() {
     }
     std::fs::remove_dir_all(dir.join("out")).expect("clear");
     let out = run(&dir, "v0.3.0-beta.1", &current);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(read(&dir.join("out/github/stable.json"))["version"], "0.2.0");
-    assert_eq!(read(&dir.join("out/github/beta.json"))["version"], "0.3.0-beta.1");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        read(&dir.join("out/github/stable.json"))["version"],
+        "0.2.0"
+    );
+    assert_eq!(
+        read(&dir.join("out/github/beta.json"))["version"],
+        "0.3.0-beta.1"
+    );
 }
 
 #[test]
@@ -89,7 +112,11 @@ fn tp_upd_07_an_older_release_or_a_bad_input_writes_nothing() {
     let current = dir.join("current");
     std::fs::create_dir_all(&current).expect("current");
     assert!(run(&dir, "v0.2.0", &current).status.success());
-    std::fs::copy(dir.join("out/github/stable.json"), current.join("stable.json")).expect("copy");
+    std::fs::copy(
+        dir.join("out/github/stable.json"),
+        current.join("stable.json"),
+    )
+    .expect("copy");
     std::fs::remove_dir_all(dir.join("out")).expect("clear");
     let out = run(&dir, "v0.1.0", &current);
     assert!(!out.status.success());
