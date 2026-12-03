@@ -18,11 +18,25 @@ import type {
 } from "../bindings";
 import type { ChatGptApi, ChatGptStatus } from "../chatgptApi";
 import type { ClaudeCodeApi, ClaudeCodeStatus } from "../claudeCodeApi";
-import type { CustomAgentsApi, CustomAgentView, ManifestPreview } from "../customAgentsApi";
-import type { McpAgentView, McpApi, McpRemoteView, McpServerView } from "../mcpServersApi";
+import type {
+  CustomAgentsApi,
+  CustomAgentView,
+  ManifestPreview,
+} from "../customAgentsApi";
+import type {
+  McpAgentView,
+  McpApi,
+  McpRemoteView,
+  McpServerView,
+} from "../mcpServersApi";
 import type { CorralSettingsApi } from "../corralSettingsApi";
 import type { KeyApi } from "../keys";
-import type { FirstAgent, OnboardingApi, OnboardingStatus } from "../onboardingApi";
+import type {
+  FirstAgent,
+  OnboardingApi,
+  OnboardingStatus,
+} from "../onboardingApi";
+import type { UpdatesApi, UpdateView } from "../updatesApi";
 import type { PolicyApi } from "../policyApi";
 import type { ProviderToolsApi } from "../providerToolsApi";
 import type { TracesApi } from "../tracesApi";
@@ -48,7 +62,12 @@ export function keyApi(
   });
   return {
     status: async (provider) => status(provider),
-    identify: async (key) => (key.startsWith("xai-") ? "xai" : key.startsWith("sk-ant-") ? "anthropic" : null),
+    identify: async (key) =>
+      key.startsWith("xai-")
+        ? "xai"
+        : key.startsWith("sk-ant-")
+          ? "anthropic"
+          : null,
     connect: async (provider, key): Promise<Connected> => ({
       status: { provider, configured: true, last4: key.slice(-4) },
       checked: true,
@@ -62,7 +81,10 @@ export const allProviders = PROVIDERS;
 
 // ---- Provider tools -------------------------------------------------------------------------
 
-export function toolsView(on = false, over: Partial<ProviderToolsView> = {}): ProviderToolsView {
+export function toolsView(
+  on = false,
+  over: Partial<ProviderToolsView> = {},
+): ProviderToolsView {
   return {
     choices: [
       {
@@ -89,7 +111,9 @@ export function toolsView(on = false, over: Partial<ProviderToolsView> = {}): Pr
   };
 }
 
-export function toolsApi(view: ProviderToolsView = toolsView()): ProviderToolsApi {
+export function toolsApi(
+  view: ProviderToolsView = toolsView(),
+): ProviderToolsApi {
   let current = view;
   return {
     list: async () => current,
@@ -107,7 +131,9 @@ export function toolsApi(view: ProviderToolsView = toolsView()): ProviderToolsAp
 
 // ---- Corral settings ------------------------------------------------------------------------
 
-export function corralView(over: Partial<CorralSettingsView> = {}): CorralSettingsView {
+export function corralView(
+  over: Partial<CorralSettingsView> = {},
+): CorralSettingsView {
   return {
     agents: [
       { id: "grok", name: "Grok", shown: true },
@@ -124,7 +150,17 @@ export function corralView(over: Partial<CorralSettingsView> = {}): CorralSettin
 
 /** Nine linked agents: the corral holds eight, so it asks which to show. */
 export function crowdedCorral(): CorralSettingsView {
-  const names = ["Grok", "Claude", "GPT", "Muse Spark", "Notes", "Mail", "Calendar", "Files", "Music"];
+  const names = [
+    "Grok",
+    "Claude",
+    "GPT",
+    "Muse Spark",
+    "Notes",
+    "Mail",
+    "Calendar",
+    "Files",
+    "Music",
+  ];
   return corralView({
     agents: names.map((name, i) => ({
       id: name.toLowerCase().replace(" ", "-"),
@@ -135,7 +171,9 @@ export function crowdedCorral(): CorralSettingsView {
   });
 }
 
-export function corralApi(view: CorralSettingsView = corralView()): CorralSettingsApi {
+export function corralApi(
+  view: CorralSettingsView = corralView(),
+): CorralSettingsApi {
   let current = view;
   return {
     load: async () => current,
@@ -143,7 +181,10 @@ export function corralApi(view: CorralSettingsView = corralView()): CorralSettin
       current = {
         ...current,
         needsChoice: false,
-        agents: current.agents.map((a) => ({ ...a, shown: ids.includes(a.id) })),
+        agents: current.agents.map((a) => ({
+          ...a,
+          shown: ids.includes(a.id),
+        })),
       };
       return current;
     },
@@ -168,16 +209,27 @@ const cls = (over: Partial<PolicyClassView>): PolicyClassView => ({
   ...over,
 });
 
-export function policyView(over: Partial<AgentPolicyView> = {}): AgentPolicyView {
+export function policyView(
+  over: Partial<AgentPolicyView> = {},
+): AgentPolicyView {
   return {
     agent: "grok",
     agentName: "Grok",
     classes: [
-      cls({ class: "read.local", title: "Reading a file in its folder", rule: "allow", default: "allow" }),
+      cls({
+        class: "read.local",
+        title: "Reading a file in its folder",
+        rule: "allow",
+        default: "allow",
+      }),
       cls({}),
       cls({ class: "delete.local", title: "Deleting a file in its folder" }),
       cls({ class: "net.read", title: "Reading a web page", rule: "ask" }),
-      cls({ class: "comms.send", title: "Sending a message or email", ceiling: "ask" }),
+      cls({
+        class: "comms.send",
+        title: "Sending a message or email",
+        ceiling: "ask",
+      }),
       cls({ class: "money.spend", title: "Spending money", ceiling: "ask" }),
       cls({
         class: "provider_tools",
@@ -223,7 +275,10 @@ export function customizedPolicy(): AgentPolicyView {
   };
 }
 
-export function policyApi(views: AgentPolicyView[] = [policyView()], over: Partial<PolicyApi> = {}): PolicyApi {
+export function policyApi(
+  views: AgentPolicyView[] = [policyView()],
+  over: Partial<PolicyApi> = {},
+): PolicyApi {
   return {
     list: async () => views,
     save: async (agent) => views.find((v) => v.agent === agent) ?? policyView(),
@@ -233,7 +288,9 @@ export function policyApi(views: AgentPolicyView[] = [policyView()], over: Parti
 
 // ---- Agents ---------------------------------------------------------------------------------
 
-export function agentView(over: Partial<AgentEditorView> = {}): AgentEditorView {
+export function agentView(
+  over: Partial<AgentEditorView> = {},
+): AgentEditorView {
   return {
     agent: "claude",
     name: "Claude",
@@ -280,13 +337,23 @@ export function gptView(): AgentEditorView {
 }
 
 /** GPT on the ChatGPT plan (TP-SUB-08): the plan's models, no prices, no dollar cap. */
-export function gptOnPlanView(over: Partial<AgentEditorView> = {}): AgentEditorView {
+export function gptOnPlanView(
+  over: Partial<AgentEditorView> = {},
+): AgentEditorView {
   return {
     ...gptView(),
     models: [
       { id: "gpt-5-5", name: "GPT-5.5", price: "Uses your ChatGPT plan" },
-      { id: "gpt-5-5-thinking", name: "GPT-5.5 Thinking", price: "Uses your ChatGPT plan" },
-      { id: "gpt-5-5-mini", name: "GPT-5.5 mini", price: "Uses your ChatGPT plan" },
+      {
+        id: "gpt-5-5-thinking",
+        name: "GPT-5.5 Thinking",
+        price: "Uses your ChatGPT plan",
+      },
+      {
+        id: "gpt-5-5-mini",
+        name: "GPT-5.5 mini",
+        price: "Uses your ChatGPT plan",
+      },
     ],
     model: "gpt-5-5",
     chatgptPlan: { state: "signedIn" },
@@ -323,7 +390,10 @@ const fixtureTraces = recorded.traces as Record<string, RunTrace>;
 
 export function tracesApi(
   runs: RunListItem[] = fixtureRuns,
-  { open = null, over = {} }: { open?: string | null; over?: Partial<TracesApi> } = {},
+  {
+    open = null,
+    over = {},
+  }: { open?: string | null; over?: Partial<TracesApi> } = {},
 ): TracesApi {
   let toOpen = open;
   return {
@@ -345,7 +415,11 @@ export function tracesApi(
 
 // ---- ChatGPT plan ---------------------------------------------------------------------------
 
-export const planSignedOut: ChatGptStatus = { signedIn: false, email: null, showWelcome: false };
+export const planSignedOut: ChatGptStatus = {
+  signedIn: false,
+  email: null,
+  showWelcome: false,
+};
 export const planSignedIn: ChatGptStatus = {
   signedIn: true,
   email: "anton@example.test",
@@ -382,7 +456,9 @@ export const claudeCodeGaps = [
 export const claudeCodeAdapter = "/opt/homebrew/bin/claude-agent-acp";
 
 /** Claude Code not added, with nothing found. */
-export function claudeCodeStatus(over: Partial<ClaudeCodeStatus> = {}): ClaudeCodeStatus {
+export function claudeCodeStatus(
+  over: Partial<ClaudeCodeStatus> = {},
+): ClaudeCodeStatus {
   return {
     added: null,
     found: [],
@@ -395,11 +471,14 @@ export function claudeCodeStatus(over: Partial<ClaudeCodeStatus> = {}): ClaudeCo
 }
 
 /** Claude Code added from Homebrew's folder. */
-export function claudeCodeAdded(over: Partial<ClaudeCodeStatus> = {}): ClaudeCodeStatus {
+export function claudeCodeAdded(
+  over: Partial<ClaudeCodeStatus> = {},
+): ClaudeCodeStatus {
   return claudeCodeStatus({
     added: {
       program: claudeCodeAdapter,
-      sha256: "3f9a1c0be47d22f8a6c1e5b0d9f47a2c81e6b3d5f0a9c4e7b2d8f1a6c3e5b7d9",
+      sha256:
+        "3f9a1c0be47d22f8a6c1e5b0d9f47a2c81e6b3d5f0a9c4e7b2d8f1a6c3e5b7d9",
     },
     found: [claudeCodeAdapter],
     ...over,
@@ -414,7 +493,9 @@ export function claudeCodeApi(
   return {
     status: async () => status,
     add: async (program) =>
-      claudeCodeAdded({ added: { program, sha256: claudeCodeAdded().added?.sha256 ?? "" } }),
+      claudeCodeAdded({
+        added: { program, sha256: claudeCodeAdded().added?.sha256 ?? "" },
+      }),
     remove: async () => claudeCodeStatus({ found: status.found }),
     ...over,
   };
@@ -489,13 +570,22 @@ export function mcpViews(
 ): McpAgentView[] {
   return [
     { agent: "grok", agentName: "Grok", servers, remotes, problem },
-    { agent: "claude", agentName: "Claude", servers: [], remotes: [], problem: null },
+    {
+      agent: "claude",
+      agentName: "Claude",
+      servers: [],
+      remotes: [],
+      problem: null,
+    },
     { agent: "gpt", agentName: "GPT", servers: [], remotes: [], problem: null },
   ];
 }
 
 /** The MCP commands over `views`; every change answers with them as they are. */
-export function mcpApi(views: McpAgentView[] = mcpViews(), over: Partial<McpApi> = {}): McpApi {
+export function mcpApi(
+  views: McpAgentView[] = mcpViews(),
+  over: Partial<McpApi> = {},
+): McpApi {
   return {
     list: async () => views,
     add: async () => views,
@@ -513,7 +603,9 @@ export function mcpApi(views: McpAgentView[] = mcpViews(), over: Partial<McpApi>
 // ---- Imported agents ------------------------------------------------------------------------
 
 /** Scout, imported from a manifest: an Anthropic researcher with one MCP server. */
-export function customAgent(over: Partial<CustomAgentView> = {}): CustomAgentView {
+export function customAgent(
+  over: Partial<CustomAgentView> = {},
+): CustomAgentView {
   return {
     agent: "custom-scout",
     name: "Scout",
@@ -523,14 +615,18 @@ export function customAgent(over: Partial<CustomAgentView> = {}): CustomAgentVie
     items: [
       { text: "Runs on Anthropic, model claude-haiku-5-5", change: "added" },
       { text: "Writes files in its folder without asking", change: "wider" },
-      { text: "Launches MCP server notes: /opt/homebrew/bin/notes-mcp", change: "added" },
+      {
+        text: "Launches MCP server notes: /opt/homebrew/bin/notes-mcp",
+        change: "added",
+      },
       { text: "Spends up to $0.05 a run", change: "added" },
     ],
     servers: [
       {
         name: "notes",
         program: "/opt/homebrew/bin/notes-mcp",
-        sha256: "9c2e4f1a7b3d5e8c0a6f2b4d9e1c7a3f5b8d0e2c4a6f8b1d3e5c7a9f0b2d4e6c",
+        sha256:
+          "9c2e4f1a7b3d5e8c0a6f2b4d9e1c7a3f5b8d0e2c4a6f8b1d3e5c7a9f0b2d4e6c",
       },
     ],
     hasIcon: true,
@@ -540,7 +636,9 @@ export function customAgent(over: Partial<CustomAgentView> = {}): CustomAgentVie
 }
 
 /** What importing Scout's manifest would add. */
-export function manifestPreview(over: Partial<ManifestPreview> = {}): ManifestPreview {
+export function manifestPreview(
+  over: Partial<ManifestPreview> = {},
+): ManifestPreview {
   const scout = customAgent();
   return {
     ticket: "preview-1",
@@ -589,6 +687,43 @@ export function onboardingApi(
     finish: async () => ({ ...status, done: true }),
     firstTask: async () => ({ ...status, done: true }),
     openKeyPage: async () => {},
+    ...over,
+  };
+}
+
+// ---- Updates --------------------------------------------------------------------------------
+
+export const upToDate: UpdateView = {
+  current: "0.1.0",
+  enabled: true,
+  beta: false,
+  available: null,
+  checkedAtMs: 1_794_744_000_000,
+  error: null,
+  working: 0,
+  canInstall: false,
+};
+
+export const updateOut: UpdateView = {
+  ...upToDate,
+  available: {
+    version: "0.2.0",
+    notes:
+      "Shortcuts: Open Corral, Stop all agents and Get an agent's status.\nThe corral can live on any display.",
+  },
+  canInstall: true,
+};
+
+/** Updates, starting at `view`; each call returns what the core would. */
+export function updatesApi(
+  view: UpdateView = upToDate,
+  over: Partial<UpdatesApi> = {},
+): UpdatesApi {
+  return {
+    status: async () => view,
+    check: async () => view,
+    setBeta: async (on) => ({ ...view, beta: on }),
+    install: async () => {},
     ...over,
   };
 }
