@@ -481,6 +481,21 @@ Decided 2026-12-02: until onboarding is done, the main window shows a welcome fl
 - **TP-ONB-09** The first task is filled in ("Tell me what you can do in Corral, in three lines."), editable, and asks which agent when there are several; once sent the flow says where to watch it; a refused one says why and stays
 - **TP-ONB-10** The window shows the flow until onboarding is done, and the settings page once it is, or if the core can't say; Skip setup finishes it (`apps/desktop/src/App.onboarding.test.tsx`)
 
+### Updates (M8 item 2)
+Decided 2026-12-03: Corral checks on launch and once a day, asks before installing, and never restarts while an agent works. It reads GitHub's feed first and studioacas.com/corral/updates when GitHub can't be reached. Beta updates are a switch in the main window ([08-releasing.md](08-releasing.md)).
+- **TP-UPD-01** A version with a pre-release part (`0.2.0-beta.1`) is a beta; anything else is a release; a tag's `v` is dropped (`crates/corral-update/tests/updates.rs`)
+- **TP-UPD-02** Each channel's endpoints are its GitHub feed, then its website feed, both HTTPS
+- **TP-UPD-03** A feed is Tauri's static format with one platform, `darwin-aarch64`; its website copy points at the archive beside it
+- **TP-UPD-04** A release goes to the stable feed, and to the beta feed when it's newer than the beta there; a beta goes to the beta feed only; a release older than its channel's feed is refused, the same one replaces; a feed with a bad version is an error
+- **TP-UPD-05** Corral checks on launch and again once a day
+- **TP-UPD-06** It never restarts while an agent is working; the beta setting is plain JSON
+- **TP-UPD-07** `corral-update-feeds` writes both channels' feeds for GitHub and the website; a beta leaves the stable feed as it was; an older release, a damaged feed or a missing input writes nothing (`crates/corral-update/tests/feeds_bin.rs`)
+- **TP-UPD-08** Before any check there's nothing to install; a check finds an update and a later one can find none; a failed check says why, keeps what it knew and checks again at the next hourly look (`apps/desktop/src-tauri/tests/updates.rs`)
+- **TP-UPD-09** It installs only when no agent is working, and says how many are
+- **TP-UPD-10** Beta updates are a saved setting (`updates.json`); a damaged one means stable and says so; a build without the update key (`just dev`) never checks or installs
+- **TP-UPD-11** The main window's Updates section shows the version and when it was checked, an update's version and notes with Update and restart, disabled with the reason while agents work, Check now, Get beta updates, and why a check or install failed (`apps/desktop/src/Updates.test.tsx`)
+- By hand, before v1.0: a release build updates itself from the previous release on a clean Mac, and refuses an archive whose signature doesn't verify (the release checklist)
+
 ### Shortcuts (M7 item 5; Spike S7)
 Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None starts a task.
 - **TP-INT-01** Get an agent's status says it in a sentence and passes on a short value (`available`, `working`, `paused`, `waiting on you`, `done`, `failed`); a linked app's is the status you set, said as yours, or `unknown` (`CorralShortcutsTests.swift`)
@@ -690,7 +705,7 @@ Measured nightly on the bundled e2e app (`native/CorralE2E/UITests/PerformanceTe
 ## 8. Environments and secrets in CI
 - PR CI uses **no real keys**: cassettes and fakes only. Forked PRs can't reach protected environments.
 - `live-smoke` environment: one separate low-limit key per provider (for Anthropic, a key in a workspace with its own spend limit), usable only from `main` (a deployment branch rule), by `.github/workflows/live-smoke.yml` nightly and on demand, never on a pull request. Not required reviewers: those would hold every nightly run until someone approved it. The keys reach `examples/live_smoke.rs` as environment variables; this is the one place a key comes from anywhere but the Keychain, since CI has none.
-- `release` environment: signing and notarization credentials; manual approval by a code owner; only `v*` tags may use it. Used by `.github/workflows/release.yml`, which fails closed on a version mismatch, another team's or a non-Developer ID signature, no hardened runtime, `get-task-allow`, a Gatekeeper refusal, a missing notarization ticket, missing Shortcuts metadata or shader, or the e2e build ([08-releasing.md](08-releasing.md)).
+- `release` environment: signing and notarization credentials; manual approval by a code owner; only `v*` tags may use it. Used by `.github/workflows/release.yml`, which fails closed on a version mismatch, another team's or a non-Developer ID signature, no hardened runtime, `get-task-allow`, a Gatekeeper refusal, a missing notarization ticket, missing Shortcuts metadata or shader, the e2e build, no update public key, or an update archive that isn't the signed, notarized app ([08-releasing.md](08-releasing.md)). The update signing key is a secret there too. `.github/workflows/publish-updates.yml`, run when a release is published, needs no secret: it writes the update feeds with `GITHUB_TOKEN`, from the tag being published.
 
 ## 9. Release checklist (v1.0)
 - [ ] All PR gates + nightly suites green for 7 consecutive days
