@@ -386,10 +386,10 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-SUB-06** The plan's models: `GET /v1/models` with the plan's token, keeping the entries listed (`visibility: list`) in the server's order, with `display_name` shown and `slug` sent; fetched once per account and again when the account changes; none without a sign-in, and a refusal says why
 - **TP-SUB-07** GPT on the plan: its drop joins the corral while the plan is signed in; a run uses the chosen model while the plan lists it, else the plan's first, through the plan's route at no dollar cost; no sign-in or no models fails the run before any request; a usage limit mid-stream reads the same as one up front
 - **TP-SUB-08** GPT's model on the plan: a plan model is a plain slug (one that isn't isn't offered, saved or loaded); the agent editor lists the plan's models in its order with "Uses your ChatGPT plan" in place of prices, shows the saved model while the plan lists it and else the plan's first, and refuses one the plan doesn't list (or with no sign-in) without changing anything; GPT's saved model is kept with its name and cap, and only an agent that runs on the plan has one; the window hides GPT's dollar cap and spend, says what to do when signed out or the plan can't be asked, and asks again when the sign-in changes (`crates/corral-adapters/tests/chatgpt_models.rs`, `apps/desktop/src-tauri/tests/{agent_settings,agent_editor,chatgpt_signin}.rs`, `apps/desktop/src/{AgentEditor,ChatGptPlan}.test.tsx`)
-- **TP-IPC-01** Panel window capability set can't call settings or secrets commands
+- **TP-IPC-01** Panel window capability set can't call settings or secrets commands. No longer applies (security review 2026-12-03): the corral and its cards are native, so the main window is the only webview; TP-IPC-05 covers it
 - **TP-IPC-02** Approve requires the checkpoint's nonce; replaying it fails
-- **TP-IPC-03** CSP blocks remote scripts; agent-produced markdown is sanitized (no raw HTML, no `javascript:` links)
-- **TP-IPC-04** No webview ever navigates to a remote URL
+- **TP-IPC-03** CSP blocks remote scripts (TP-SHELL-03); agent text is rendered as text, and the lint refuses raw HTML (`dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, `document.write`) and `javascript:` URLs in the window's code (`apps/desktop/src/untrustedText.test.ts`)
+- **TP-IPC-04** No webview ever navigates to a remote URL: the window loads only `tauri://localhost` (and the dev server in a dev build); anything else is refused (`navigation::guard`, `apps/desktop/src-tauri/tests/navigation.rs`)
 - **TP-IPC-05** The main window's capability lists only the permissions the current UI uses; a call outside it (e.g. creating a tray icon) is refused
 - **TP-IPC-06** The main window's types are generated from the Rust types (ts-rs): the committed `apps/desktop/src/bindings.ts` matches them exactly, exports each type the window sees once, and says what serde sends (JSON numbers, camelCase, `null` for none); a stale file fails with the command that regenerates it (`apps/desktop/src-tauri/tests/bindings.rs`)
 
@@ -441,7 +441,7 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-GLASS-01** Render snapshots n = 0–8 match baselines (tolerance-based)
 - **TP-GLASS-02** Reduce Transparency → opaque fill; Reduce Motion → no springs, caustics frozen
 - **TP-GLASS-03** Logo plate, fallback monogram and status ring contrast ≥ 4.5:1 (3:1 for rings) over light, dark and busy test wallpapers
-- **TP-GLASS-04** The app never requests Screen Recording; the backdrop comes only from system glass (or the wallpaper file as fallback)
+- **TP-GLASS-04** The app never requests Screen Recording; the backdrop comes only from system glass (or the wallpaper file as fallback). No Swift source uses a screen-capture API, and neither `Info.plist` nor the entitlements mention one (`apps/desktop/src-tauri/tests/no_screen_recording.rs`)
 - **TP-GLASS-05** Idle corral schedules zero frames (TimelineView paused)
 - **TP-GLASS-06** A build with `--features native` has `CorralGlass.metallib` beside its binary (a fresh clone's `tauri dev` included), compiled by the build script with `xcrun metal`; without the Metal toolchain the build warns how to install it and the corral draws plain glass (`apps/desktop/src-tauri/tests/corral_shader.rs`, CI's native job). The packaged .app's copy in `Contents/Resources` comes with packaging (M8)
 - **TP-PLACE-01** Bottom center of `visibleFrame` with the Dock at bottom, left, right and hidden
