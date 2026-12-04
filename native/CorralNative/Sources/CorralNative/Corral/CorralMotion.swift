@@ -74,9 +74,10 @@ public enum CorralMotion {
 /// The needs-you pulse (docs/07 §7.3): the ring grows to 1.06 and back, three times, 1.2 s each,
 /// then holds steady with its badge, so a drop asks for attention without nagging.
 public enum CorralPulse {
-    /// How long the three pulses take.
+    /// How long the three pulses take: 3.6 s, rounded to the millisecond so 3 × 1.2 is exactly
+    /// 3.6 and not 3.5999999999999996.
     public static var length: TimeInterval {
-        CorralMotion.pulsePeriod * Double(CorralMotion.pulseCount)
+        (CorralMotion.pulsePeriod * Double(CorralMotion.pulseCount) * 1000).rounded() / 1000
     }
 
     /// The ring's scale `elapsed` seconds after the drop started needing you.
