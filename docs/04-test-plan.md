@@ -557,9 +557,10 @@ Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None
 - **TP-TRACE-06** Nothing running → no trace tree (a finished run has no column; the roster then has no `trace`), and the corral idles at zero frames
 - **TP-MOTION-01** With Reduce Motion on, every moment in 07 §7 uses its Reduce Motion column: no springs, no scale or travel, fades only (snapshot per moment)
 - **TP-MOTION-02** A working drop's turning ring doesn't keep the glass `TimelineView` running: with only status animations active, the morph timeline is paused (idle-frames budget, 04 §7)
-- **TP-MOTION-03** Needs-you pulses exactly three times per new checkpoint, then holds steady
+- **TP-MOTION-03** Needs-you pulses exactly three times per new checkpoint, then holds steady, and stops drawing (`CorralPulse`, `CorralPulseClock`; `native/CorralNative/Tests/CorralNativeTests/CorralMotionTests.swift`). A drop pulses again when it newly needs you; a second checkpoint queued behind the first, with no other state between, doesn't pulse again, because the roster carries no checkpoint ID
 - **TP-MOTION-04** The prompt bar, selection rings, ticking numbers and the approval box have no transitions
 - **TP-MOTION-05** A removed drop pinches off in place: its center never travels more than 2 pt while it shrinks
+- **TP-MOTION-06** The motion tokens are 07 §9's, in one place (`CorralMotion`): durations, the ease-out, the press, the rise, the spin, the pulse and the liquid spring; UI motion stays under 300 ms
 - **TP-PLAY-01** The desktop playground builds in CI against the current `CorralNative` library
 - **TP-PLAY-02** The playground clamps `--agents` to 0–12 and puts the corral back at bottom center when displays change
 
