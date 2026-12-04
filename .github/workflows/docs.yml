@@ -1,0 +1,70 @@
+# The docs site (M8 item 5; decided 2026-12-03): the user guide and the design docs in docs/,
+# built by apps/docs (VitePress) and published to GitHub Pages at
+# https://acaspx.github.io/Corral-howdy/ on every push to main that changes them.
+#
+# Pull requests don't run this: ci.yml's `pnpm -r build` and `pnpm -r test` build the site and
+# check its links, so a broken docs change fails there.
+#
+# Hardening, as in ci.yml:
+# - Runs only on main (and by hand); the deploy job uses the `github-pages` environment, which
+#   only main may deploy to.
+# - Builds with read access only; the deploy job alone may write Pages, and runs no repo code.
+# - No caches; every run step uses bash with -eo pipefail; actions are pinned to full commit SHAs.
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "apps/docs/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # each page's "last updated" comes from git
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile --filter @corral/docs
+      - run: pnpm --filter @corral/docs test
+      - run: pnpm --filter @corral/docs build
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: apps/docs/.vitepress/dist
+
+  deploy:
+    name: publish to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write # publishing the site
+      id-token: write # Pages checks the deployment came from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
