@@ -508,6 +508,7 @@ Decided 2026-12-03: the cask lives in its own tap, `acaspx/homebrew-corral`; pub
 ### Docs site (M8 item 5)
 Decided 2026-12-03: GitHub Pages, a user guide in front of the design docs.
 - **TP-DOCS-01** Every page in `docs/` is in the site's sidebar (`apps/docs/sidebar.test.mjs`, run by `pnpm -r test`)
+- **TP-DOCS-03** The site also builds on Vercel (decided 2026-12-04): `vercel.json` at the repository's root installs and builds only `@corral/docs`, serves `apps/docs/.vitepress/dist`, skips commits that don't touch the docs, and the base path is `/` on Vercel and `/Corral-howdy/` on GitHub Pages (`apps/docs/vercel.test.mjs`)
 - **TP-DOCS-02** Every sidebar link is a page in `docs/`. Links inside pages are checked by the build (`pnpm -r build` in CI), which fails on a dead one
 
 ### Shortcuts (M7 item 5; Spike S7)

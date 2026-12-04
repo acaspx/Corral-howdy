@@ -1,5 +1,6 @@
 // Corral's docs site (M8 item 5; decided 2026-12-03): the user guide and the design docs, built
-// from the repository's docs/ folder and published to GitHub Pages by .github/workflows/docs.yml.
+// from the repository's docs/ folder and published to GitHub Pages by .github/workflows/docs.yml,
+// and to Vercel by /vercel.json (decided 2026-12-04).
 // `pnpm --filter @corral/docs dev` serves it locally.
 import { defineConfig } from "vitepress";
 import path from "node:path";
@@ -35,7 +36,8 @@ export default defineConfig({
   title: "Corral",
   description: "Deploy and supervise AI agents from your Mac's desktop.",
   srcDir: "../../docs",
-  base: "/Corral-howdy/",
+  // GitHub Pages serves the site under the repository's name; Vercel serves it at its own root.
+  base: process.env.VERCEL ? "/" : "/Corral-howdy/",
   cleanUrls: true,
   lastUpdated: true,
   head: [["meta", { name: "theme-color", content: "#000000" }]],

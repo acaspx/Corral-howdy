@@ -7,7 +7,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const here = new URL(".", import.meta.url).pathname;
-const vercel = JSON.parse(readFileSync(join(here, "../../vercel.json"), "utf8"));
+const vercel = JSON.parse(
+  readFileSync(join(here, "../../vercel.json"), "utf8"),
+);
 const pkg = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
 const config = readFileSync(join(here, ".vitepress/config.mts"), "utf8");
 
@@ -22,10 +24,16 @@ test("TP-DOCS-03 Vercel installs and builds only the docs package, and serves it
 
 test("TP-DOCS-03 Vercel skips a commit that doesn't touch the docs", () => {
   for (const path of ["docs", "apps/docs", "pnpm-lock.yaml", "vercel.json"]) {
-    assert.ok(vercel.ignoreCommand.includes(` ${path}`), `${path} changes rebuild the site`);
+    assert.ok(
+      vercel.ignoreCommand.includes(` ${path}`),
+      `${path} changes rebuild the site`,
+    );
   }
 });
 
 test("TP-DOCS-03 the base path is / on Vercel and /Corral-howdy/ on GitHub Pages", () => {
-  assert.match(config, /base: process\.env\.VERCEL \? "\/" : "\/Corral-howdy\/"/);
+  assert.match(
+    config,
+    /base: process\.env\.VERCEL \? "\/" : "\/Corral-howdy\/"/,
+  );
 });
