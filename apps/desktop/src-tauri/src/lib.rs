@@ -38,6 +38,7 @@ pub mod linked;
 pub mod logos;
 pub mod manifest_import;
 pub mod mcp_servers;
+pub mod navigation;
 pub mod onboarding;
 pub mod provider_tools;
 pub mod traces;
@@ -191,6 +192,8 @@ pub fn run() {
         // The updater checks each archive against the public key in tauri.conf.json before
         // installing it. The window can't call its commands: no capability grants them.
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // The window loads only Corral's own pages (TP-IPC-04).
+        .plugin(navigation::guard())
         .manage(keys)
         .manage(checker)
         .invoke_handler(tauri::generate_handler![

@@ -28,4 +28,33 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "error",
     },
   },
+  {
+    // The window's code; tests may clear the page they rendered into.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      // Agent text is untrusted (security model T10, T20; TP-IPC-03). React escapes what it
+      // renders, so text stays text unless code hands it raw HTML or a javascript: URL.
+      "no-script-url": "error",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message: "Render text as text: agent text is untrusted (TP-IPC-03).",
+        },
+        {
+          selector:
+            "AssignmentExpression > MemberExpression.left[property.name=/^(inner|outer)HTML$/]",
+          message:
+            "Set textContent, or render it in React: agent text is untrusted (TP-IPC-03).",
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name=/^(insertAdjacentHTML|write|writeln)$/]",
+          message:
+            "Don't write HTML into the page: agent text is untrusted (TP-IPC-03).",
+        },
+      ],
+    },
+  },
 );
