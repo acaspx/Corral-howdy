@@ -3,8 +3,10 @@
 //! user mapped for that agent, so a key in Corral's environment never reaches it. Stopping it
 //! signals the whole group, so whatever the agent started stops too, and dropping an
 //! [`AgentProcess`] kills the group, so a run whose future is dropped can't leave it running.
+//! With a [`Reaper`], the group is also taken down if Corral itself dies (TP-ACP-07).
 
 use super::AcpError;
+use super::reaper::{self, Reaper};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -57,14 +59,26 @@ pub struct AgentProcess {
     child: Child,
     group: Option<u32>,
     stderr: Arc<Mutex<Vec<u8>>>,
+    /// The reaper watching the group, and the pipe it watches.
+    reaper: Option<(std::process::Child, std::process::ChildStdin)>,
 }
 
 impl AgentProcess {
-    /// Starts `command` in its own process group with `env` (from [`scrubbed_env`]). Returns the
-    /// process and its stdout and stdin, for the ACP session.
+    /// Starts `command` in its own process group with `env` (from [`scrubbed_env`]), with no
+    /// reaper. Returns the process and its stdout and stdin, for the ACP session.
     pub fn spawn(
         command: &AgentCommand,
         env: Vec<(String, String)>,
+    ) -> Result<(Self, ChildStdout, ChildStdin), AcpError> {
+        Self::spawn_with(command, env, None)
+    }
+
+    /// As [`AgentProcess::spawn`], and with `reaper` watching the group, so it's taken down if
+    /// Corral dies. If the reaper can't start, the agent is stopped and doesn't run.
+    pub fn spawn_with(
+        command: &AgentCommand,
+        env: Vec<(String, String)>,
+        reaper: Option<&Reaper>,
     ) -> Result<(Self, ChildStdout, ChildStdin), AcpError> {
         let mut child = Command::new(&command.program)
             .args(&command.args)
@@ -81,7 +95,28 @@ impl AgentProcess {
                 AcpError::Io(format!("couldn't start {}: {e}", command.program.display()))
             })?;
         let group = child.id();
+        let watcher = match (reaper, group) {
+            (None, _) => None,
+            (Some(reaper), Some(group)) => match reaper.watch(group) {
+                Ok(watching) => Some(watching),
+                Err(e) => {
+                    signal_group(group, "KILL");
+                    return Err(e);
+                }
+            },
+            (Some(_), None) => {
+                return Err(AcpError::Io(
+                    "the agent ended before its reaper could watch it".into(),
+                ));
+            }
+        };
         let (Some(stdout), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
+            if let Some(group) = group {
+                signal_group(group, "KILL");
+            }
+            if let Some((watching, pipe)) = watcher {
+                reaper::dismiss(watching, pipe);
+            }
             return Err(AcpError::Io("the agent's pipes weren't set up".into()));
         };
         let stderr = Arc::new(Mutex::new(Vec::new()));
@@ -93,10 +128,16 @@ impl AgentProcess {
                 child,
                 group,
                 stderr,
+                reaper: watcher,
             },
             stdout,
             stdin,
         ))
+    }
+
+    /// The reaper's process ID, while one watches the agent.
+    pub fn reaper_id(&self) -> Option<u32> {
+        self.reaper.as_ref().map(|(child, _)| child.id())
     }
 
     /// The end of the agent's stderr, at most [`STDERR_KEPT`] bytes. Untrusted text.
@@ -123,6 +164,14 @@ impl AgentProcess {
         }
         self.signal("KILL");
         self.group = None;
+        self.dismiss_reaper();
+    }
+
+    /// The group is down: the reaper can go.
+    fn dismiss_reaper(&mut self) {
+        if let Some((child, pipe)) = self.reaper.take() {
+            reaper::dismiss(child, pipe);
+        }
     }
 
     fn signal(&self, signal: &str) {
@@ -137,6 +186,7 @@ impl Drop for AgentProcess {
         // A run whose future was dropped (Stop's force-drop) must not leave anything running.
         // The leader hasn't been reaped, so its number still names this group.
         self.signal("KILL");
+        self.dismiss_reaper();
     }
 }
 

@@ -8,7 +8,7 @@
 use crate::agent_policies::AgentPolicies;
 use crate::agent_tools::{agent_folder, permission_tools_under};
 use crate::keys::{Keys, corral_follows_keys};
-use corral_adapters::acp::{AcpDriver, ClaudeCode, sha256_file};
+use corral_adapters::acp::{AcpDriver, ClaudeCode, Reaper, sha256_file};
 use corral_adapters::catalog::CliAgent;
 use corral_core::event::{EventBody, FailureReason, RunFailed};
 use corral_core::supervisor::{CancelToken, EventSink, RunDriver, RunFuture, RunRequest};
@@ -249,7 +249,14 @@ impl ClaudeCodeRuns {
             .map_err(|e| format!("Claude Code's policy can't be used, so it didn't start: {e}"))?;
         let launch = launch(&added, &self.home, &self.data);
         let tools = permission_tools_under(&launch.cwd, Arc::clone(&self.desk), policy)?;
-        let mut driver = launch.driver(Arc::clone(&self.keys)).with_tools(tools);
+        // The app is its own reaper: if Corral is force-quit or crashes, the agent and
+        // everything it started are taken down (T26, TP-ACP-07). Without one, it doesn't start.
+        let reaper = Reaper::this_executable()
+            .map_err(|e| format!("Claude Code didn't start, because nothing could stop it if Corral quit unexpectedly: {e}"))?;
+        let mut driver = launch
+            .driver(Arc::clone(&self.keys))
+            .with_tools(tools)
+            .with_reaper(reaper);
         if let Some(dir) = bin_dir(&added) {
             driver = driver.with_path_prefix(&dir);
         }
