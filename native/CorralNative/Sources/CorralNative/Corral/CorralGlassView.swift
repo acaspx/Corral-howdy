@@ -96,7 +96,7 @@ final class CorralMorph: ObservableObject {
     private var lastFrame: Date?
     private(set) var isSettling = false
 
-    private let stiffness: CGFloat = 190, damping: CGFloat = 24   // response ≈ 0.45 s
+    private let stiffness = CorralMotion.liquidStiffness, damping = CorralMotion.liquidDamping   // response ≈ 0.45 s
     /// Longest step the spring takes. After a stall (sleep, a busy main thread) the morph resumes
     /// smoothly instead of jumping or blowing up (TP-SHAPE-11).
     private let maxStep: CGFloat = 1.0 / 30.0
@@ -118,11 +118,12 @@ final class CorralMorph: ObservableObject {
         if reduceMotion || blobs.isEmpty {
             blobs = newBlobs; vel = [:]; isSettling = false; return
         }
-        // Removed drops detach and shrink away; new drops grow from a bead (docs/07 §7).
+        // Removed drops detach and pinch off where they are, with no travel; new drops grow from
+        // a bead (docs/07 §7.1, TP-MOTION-05).
         var merged = blobs.map { b -> CorralBlob in
             guard targets[b.id] == nil else { return b }
             var t = b; t.attach = 0; t.radius = 0.01; t.isRingMember = false
-            t.offset.y -= 120; targets[b.id] = t
+            targets[b.id] = t
             return b
         }
         for nb in newBlobs where !merged.contains(where: { $0.id == nb.id }) {
@@ -197,6 +198,8 @@ public struct CorralGlassView: View {
 
     @StateObject private var morph = CorralMorph()
     @State private var selection: Set<String> = []
+    /// When each drop started needing you, so it pulses three times then (docs/07 §7.3).
+    @State private var pulses = CorralPulseClock()
     /// The drop with keyboard focus. Keyed by agent, so a reorder doesn't move it.
     @FocusState private var focused: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -281,6 +284,9 @@ public struct CorralGlassView: View {
             let ranked = agents.map(\.id)
             focused = CorralKeyboard.kept(request.id, ranked: ranked) ?? CorralKeyboard.entry(ranked: ranked)
         }
+        .onChange(of: needsYouIDs, initial: true) { _, ids in
+            pulses.update(needsYou: ids, at: Date().timeIntervalSinceReferenceDate)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilitySummary)
     }
@@ -316,10 +322,12 @@ public struct CorralGlassView: View {
             .font(.system(size: blob.radius * 0.55, weight: .semibold, design: .rounded))
             .foregroundStyle(.primary.opacity(0.75))
             .frame(width: blob.radius * 2, height: blob.radius * 2)
-            .overlay(statusRing(agent.shownStatus, radius: blob.radius, selected: selected))
+            .overlay(statusRing(agent.shownStatus, radius: blob.radius, selected: selected,
+                                pulseStart: pulses.started(agent.id)))
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        // Down to 0.96 while pressed, back on release (`motion.press`, TP-MOTION-01).
+        .buttonStyle(CorralDropPressStyle(reduceMotion: reduceMotion))
         .simultaneousGesture(
             DragGesture(minimumDistance: 24).onEnded { drag in
                 if drag.translation.height <= -Self.dragUpDistance { onDragUp?(agent.id) }
@@ -372,8 +380,14 @@ public struct CorralGlassView: View {
         ids.filter(selection.contains)
     }
 
+    /// The drops waiting on you.
+    private var needsYouIDs: Set<String> {
+        Set(agents.filter { $0.shownStatus == .needsYou }.map(\.id))
+    }
+
     @ViewBuilder
-    private func statusRing(_ s: CorralAgentToken.Status, radius: CGFloat, selected: Bool) -> some View {
+    private func statusRing(_ s: CorralAgentToken.Status, radius: CGFloat, selected: Bool,
+                            pulseStart: TimeInterval?) -> some View {
         // Status is never colour-only: every mark has a shape (CorralStatusMark, docs/07 §8.1).
         ZStack(alignment: .topTrailing) {
             Circle()
@@ -385,7 +399,8 @@ public struct CorralGlassView: View {
             case .turningArc:
                 // Draws frames only while the agent works, so an idle corral stays at 0 frames.
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
-                    let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4) / 2.4
+                    let turn = context.date.timeIntervalSinceReferenceDate
+                        .truncatingRemainder(dividingBy: CorralMotion.spinPeriod) / CorralMotion.spinPeriod
                     Circle()
                         .inset(by: 2)
                         .trim(from: 0, to: 0.28)
@@ -401,17 +416,18 @@ public struct CorralGlassView: View {
                     .rotationEffect(.degrees(-90))
                 badgeView(badge, tint: Self.ink)
             case .pulse(let badge):
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
-                    let phase = reduceMotion ? 1 : (sin(context.date.timeIntervalSinceReferenceDate * 3) + 1) / 2
-                    Circle()
-                        .inset(by: 2)
-                        .stroke(Self.maroon.opacity(0.55 + 0.45 * phase), lineWidth: 2.5)
-                }
+                // Three pulses, then steady (`motion.pulse`, TP-MOTION-03).
+                CorralPulseRing(started: pulseStart, reduceMotion: reduceMotion, color: Self.maroon)
                 badgeView(badge, tint: Self.maroon)
             case .badge(let symbol):
+                // Done or error pops in from 0.9; under Reduce Motion it fades in (TP-MOTION-01).
                 badgeView(symbol, tint: s == .error ? Self.maroon : Self.ink)
+                    .transition(.scale(scale: CorralMotion.badgeEntryScale(reduceMotion: reduceMotion),
+                                       anchor: .center)
+                                .combined(with: .opacity))
             }
         }
+        .animation(CorralMotion.enter.animation, value: CorralStatusMark.of(s))
     }
 
     private func badgeView(_ symbol: String, tint: Color) -> some View {
