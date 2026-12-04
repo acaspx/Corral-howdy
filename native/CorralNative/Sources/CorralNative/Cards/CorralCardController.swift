@@ -77,6 +77,10 @@ public final class CorralCardController {
     private var focusRequest = 0
     /// The checkpoint each card was stepped to, by ID, so a step survives others being answered.
     private var steps: [String: String] = [:]
+    /// The drop whose card is showing, for how the next change moves (docs/07 §7.2).
+    private var shownID: String?
+    /// The card is fading out; it leaves the screen when the fade ends, unless it reopens first.
+    private var closing = false
 
     public init(corralPanel: CorralPanel, onIntent: @escaping (CorralIntent) -> Void) {
         self.corralPanel = corralPanel
@@ -95,6 +99,8 @@ public final class CorralCardController {
         monitors.removeAll()
         deadlineTimer?.invalidate()
         pollTimer?.invalidate()
+        closing = false
+        shownID = nil
         panel.orderOut(nil)
     }
 
@@ -191,9 +197,8 @@ public final class CorralCardController {
         }
         guard let id = state.shown, let agent = agents.first(where: { $0.id == id }),
               let drop = dropFrame(id) else {
-            if panel.isVisible {
-                panel.orderOut(nil)
-                onLog("card closed")
+            if panel.isVisible, !closing {
+                close()
             }
             return
         }
@@ -233,10 +238,35 @@ public final class CorralCardController {
             .id(id)
         )
         let size = Self.measure(host.rootView)
-        panel.setFrame(frame(for: size, above: drop), display: true)
-        if !panel.isVisible {
-            panel.orderFrontRegardless()
+        let target = frame(for: size, above: drop)
+        let wasShowing = panel.isVisible && !closing ? shownID : nil
+        closing = false
+        shownID = id
+        switch CorralCardMotion.plan(from: wasShowing, to: id, reduceMotion: Self.reduceMotion) {
+        case .enter(let rise):
+            // Fades in, rising from just below where it settles (`motion.enter`).
+            panel.alphaValue = 0
+            panel.setFrame(target.offsetBy(dx: 0, dy: -rise), display: true)
+            if !panel.isVisible {
+                panel.orderFrontRegardless()
+            }
             onLog("card opened: \(agent.name)\(state.pinned ? " (pinned)" : "")")
+            animate(CorralMotion.enter.duration) { panel in
+                panel.animator().setFrame(target, display: true)
+                panel.animator().alphaValue = 1
+            }
+        case .retarget(animated: true):
+            // Glides to the other drop (`motion.retarget`); no second intent delay.
+            animate(CorralMotion.retargetResponse) { panel in
+                panel.animator().setFrame(target, display: true)
+            }
+        case .retarget(animated: false), .none, .exit:
+            panel.alphaValue = 1
+            panel.setFrame(target, display: true)
+            if !panel.isVisible {
+                panel.orderFrontRegardless()
+                onLog("card opened: \(agent.name)\(state.pinned ? " (pinned)" : "")")
+            }
         }
         if state.pinned, !panel.isKeyWindow {
             panel.makeKey()
@@ -246,6 +276,41 @@ public final class CorralCardController {
                 MainActor.assumeIsolated { self?.render() }
             }
         }
+    }
+
+    /// Whether macOS's Reduce Motion is on: the card then fades without rising, and jumps between
+    /// drops (docs/07 §7.2).
+    static var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// Runs `changes` on the panel's animator over `duration`, on the brand's ease-out.
+    private func animate(_ duration: TimeInterval, _ changes: (CorralCardPanel) -> Void) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = CorralMotion.easeOutTiming
+            changes(panel)
+        }
+    }
+
+    /// Fades the card out (`motion.exit`, opacity only), then takes it off the screen. If it
+    /// reopens while fading, the reopening wins.
+    private func close() {
+        closing = true
+        shownID = nil
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = CorralMotion.exit.duration
+            context.timingFunction = CorralMotion.easeOutTiming
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.closing else { return }
+                self.closing = false
+                self.panel.orderOut(nil)
+                self.panel.alphaValue = 1
+                self.onLog("card closed")
+            }
+        })
     }
 
     /// The size SwiftUI gives the card. Not `host.fittingSize`: the hosting view doesn't size its
