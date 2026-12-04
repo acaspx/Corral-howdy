@@ -505,6 +505,11 @@ Decided 2026-12-03: the cask lives in its own tap, `acaspx/homebrew-corral`; pub
 - In `release.yml`, every run: the SBOM lists packages from both lockfiles, and `gh attestation verify` accepts the disk image, zip and update archive for this tag and workflow, and the SBOM's attestation for the disk image. In `publish-updates.yml`: the disk image matches `SHA256SUMS` before the cask names it
 - By hand, before v1.0: `brew install --cask acaspx/corral/corral` on a clean Mac installs a Corral that opens without a Gatekeeper warning (the release checklist)
 
+### Docs site (M8 item 5)
+Decided 2026-12-03: GitHub Pages, a user guide in front of the design docs.
+- **TP-DOCS-01** Every page in `docs/` is in the site's sidebar (`apps/docs/sidebar.test.mjs`, run by `pnpm -r test`)
+- **TP-DOCS-02** Every sidebar link is a page in `docs/`. Links inside pages are checked by the build (`pnpm -r build` in CI), which fails on a dead one
+
 ### Shortcuts (M7 item 5; Spike S7)
 Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None starts a task.
 - **TP-INT-01** Get an agent's status says it in a sentence and passes on a short value (`available`, `working`, `paused`, `waiting on you`, `done`, `failed`); a linked app's is the status you set, said as yours, or `unknown` (`CorralShortcutsTests.swift`)
