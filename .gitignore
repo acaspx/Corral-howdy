@@ -46,3 +46,6 @@ evals/reports/*
 
 # cargo-mutants output
 mutants.out*/
+# The docs site's build (apps/docs)
+apps/docs/.vitepress/dist/
+apps/docs/.vitepress/cache/
