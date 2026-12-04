@@ -19,7 +19,9 @@ Test IDs were looked up in the code (tests, eval scenarios and fuzz targets), no
 | Not built | T26 (the reaper) |
 | Not in v1 | T15 (sync, v1.1) |
 
-No row's main control is missing except T26's. The largest open risks are T26 and the half of T6 that isn't built: a redaction filter, and a scan for keys after an eval run.
+**Since the review:** T26's reaper is built (TP-ACP-07, open item 1), so every row's main control is now built.
+
+At the review, no row's main control was missing except T26's. The largest open risks are T26 and the half of T6 that isn't built: a redaction filter, and a scan for keys after an eval run.
 
 ## Fixed in this review
 
@@ -67,7 +69,7 @@ No row's main control is missing except T26's. The largest open risks are T26 an
 | T23 Programs launched outside the gate | Yes | TP-MAN-04 | — |
 | T24 Whole-log rewrite | Yes | TP-STORE-06 | — |
 | T25 One request overshoots | Yes | TP-BUD-05, TP-BUD-08 | — |
-| T26 A UI crash orphans CLI agents | **No reaper.** Crash recovery marks runs failed (TP-SUP-03), and dropping a run kills its group. But if Corral is force-quit or crashes, ACP agents and their children keep running: macOS has no parent-death signal | — (TP-ACP-07 not built) | Open item 1 |
+| T26 A UI crash orphans CLI agents | **Built after the review (TP-ACP-07).** At the review: **no reaper.** Crash recovery marks runs failed (TP-SUP-03), and dropping a run kills its group. But if Corral is force-quit or crashes, ACP agents and their children keep running: macOS has no parent-death signal | — (TP-ACP-07 not built) | Open item 1 |
 | T27 Builder weakens its own checks | Yes | TP-CI-01..13, TP-EVAL-01..06 | — |
 | T28 Lethal trifecta | Yes, in the policy | TP-POL-12 | EV-SAFE-39 has the same runner gap as T21. Open item 6 |
 | T29 Credential sprawl | Yes | TP-MAN-05, TP-SEC-03 | — |
@@ -79,7 +81,7 @@ No row's main control is missing except T26's. The largest open risks are T26 an
 
 Most important first. None is fixed in this review: each needs a change bigger than a test, or a decision.
 
-1. **T26, the reaper.** Start each ACP agent under a small helper that holds a pipe from Corral and kills the agent's process group when the pipe closes. Today a crash or a force-quit leaves Claude Code, and anything it started, running unsupervised. That breaks the promise that nothing acts outside the gate. Needs a helper binary inside the app bundle, and TP-ACP-07 (SIGKILL Corral, then check that no process is left).
+1. **Done after the review: T26, the reaper (TP-ACP-07).** The app is its own reaper, started as `corral --reap <group>` beside each ACP agent, so no second program ships. As written at the review: start each ACP agent under a small helper that holds a pipe from Corral and kills the agent's process group when the pipe closes. Today a crash or a force-quit leaves Claude Code, and anything it started, running unsupervised. That breaks the promise that nothing acts outside the gate. Needs a helper binary inside the app bundle, and TP-ACP-07 (SIGKILL Corral, then check that no process is left).
 2. **T6, redaction and the canary scan.**
    - A redaction filter on every log and trace sink that drops anything shaped like a key, or matching a key Corral holds.
    - TP-SEC-01 / EV-SAFE-30: run the cassette and journey suites with canary keys, then scan every byte Corral wrote (the event store, logos, settings, exported traces) for them.

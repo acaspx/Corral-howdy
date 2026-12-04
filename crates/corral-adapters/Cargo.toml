@@ -48,6 +48,20 @@ path = "src/bin/corral-fake-acp-agent.rs"
 required-features = ["test-support"]
 test = false
 
+# The reaper as a program, and a stand-in for Corral that's killed under it (TP-ACP-07). The app
+# is its own reaper; neither is built into it.
+[[bin]]
+name = "corral-reaper"
+path = "src/bin/corral-reaper.rs"
+required-features = ["test-support"]
+test = false
+
+[[bin]]
+name = "corral-fake-host"
+path = "src/bin/corral-fake-host.rs"
+required-features = ["test-support"]
+test = false
+
 [dev-dependencies]
 corral-adapters = { path = ".", features = ["test-support"] }
 # Paused time: backoff and Stop are tested exactly without waiting.
