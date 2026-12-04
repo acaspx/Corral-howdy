@@ -30,7 +30,9 @@ func motionTokensAreTheSpec() {
 
 @Test("TP-MOTION-06 UI motion stays under 300 ms; only the liquid and the spin run longer")
 func uiMotionIsShort() {
-    for timing in [CorralMotion.enter, .exit, .swap, .fade, .pressIn, .pressOut] {
+    let timings = [CorralMotion.enter, CorralMotion.exit, CorralMotion.swap, CorralMotion.fade,
+                   CorralMotion.pressIn, CorralMotion.pressOut]
+    for timing in timings {
         #expect(timing.duration < 0.3)
     }
     #expect(CorralMotion.retargetResponse < 0.3)
