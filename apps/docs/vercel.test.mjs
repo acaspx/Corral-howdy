@@ -22,23 +22,8 @@ test("TP-DOCS-03 Vercel installs and builds only the docs package, and serves it
   assert.equal(vercel.cleanUrls, true, "as the site's own cleanUrls");
 });
 
-test("TP-DOCS-03 Vercel skips a commit that doesn't touch the docs, and builds when it can't tell", () => {
-  // Compared with the last deployed commit, or the one before; from the repository's root.
-  assert.match(
-    vercel.ignoreCommand,
-    /git rev-parse --show-toplevel\)" \|\| exit 1/,
-  );
-  assert.match(vercel.ignoreCommand, /VERCEL_GIT_PREVIOUS_SHA:-HEAD\^/);
-  assert.match(
-    vercel.ignoreCommand,
-    /git cat-file -e "\$base\^\{commit\}" 2>\/dev\/null \|\| exit 1/,
-  );
-  for (const path of ["docs", "apps/docs", "pnpm-lock.yaml", "vercel.json"]) {
-    assert.ok(
-      vercel.ignoreCommand.includes(` ${path}`),
-      `${path} changes rebuild the site`,
-    );
-  }
+test("TP-DOCS-03 every commit builds the site: no skip rule that could hide a broken build", () => {
+  assert.equal(vercel.ignoreCommand, undefined);
 });
 
 test("TP-DOCS-03 the base path is / on Vercel and /Corral-howdy/ on GitHub Pages", () => {
