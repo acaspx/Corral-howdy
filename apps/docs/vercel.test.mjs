@@ -1,0 +1,34 @@
+// TP-DOCS-03: the docs site on Vercel too (decided 2026-12-04). vercel.json, at the repository's
+// root, builds only this package and serves what it builds; the site's base path is / on Vercel
+// and /Corral-howdy/ on GitHub Pages.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const here = new URL(".", import.meta.url).pathname;
+const vercel = JSON.parse(
+  readFileSync(join(here, "../../vercel.json"), "utf8"),
+);
+const pkg = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
+const config = readFileSync(join(here, ".vitepress/config.mts"), "utf8");
+
+test("TP-DOCS-03 Vercel installs and builds only the docs package, and serves its output", () => {
+  assert.equal(vercel.framework, null, "no preset guessing at the root");
+  assert.match(vercel.installCommand, new RegExp(`--filter ${pkg.name}( |$)`));
+  assert.match(vercel.installCommand, /--frozen-lockfile/);
+  assert.equal(vercel.buildCommand, `pnpm --filter ${pkg.name} build`);
+  assert.equal(vercel.outputDirectory, "apps/docs/.vitepress/dist");
+  assert.equal(vercel.cleanUrls, true, "as the site's own cleanUrls");
+});
+
+test("TP-DOCS-03 every commit builds the site: no skip rule that could hide a broken build", () => {
+  assert.equal(vercel.ignoreCommand, undefined);
+});
+
+test("TP-DOCS-03 the base path is / on Vercel and /Corral-howdy/ on GitHub Pages", () => {
+  assert.match(
+    config,
+    /base: process\.env\.VERCEL \? "\/" : "\/Corral-howdy\/"/,
+  );
+});
