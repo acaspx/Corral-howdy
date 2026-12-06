@@ -254,8 +254,8 @@ pub fn run() {
                 .ok_or("Corral: no app icon configured in tauri.conf.json")?;
 
             TrayIconBuilder::with_id("corral")
-                .icon(icon)
-                .icon_as_template(true)
+                // Drawn from its alpha alone, so macOS colours it for a light or dark menu bar.
+                .icon_templated(icon)
                 .tooltip("Corral")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
