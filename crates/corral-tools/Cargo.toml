@@ -28,7 +28,7 @@ tokio = { version = "1", features = ["sync", "time", "macros", "rt", "io-util", 
 sha2 = "0.11"
 # OAuth sign-in (ADR-019): PKCE verifiers and `state` from the system's random source, encoded
 # base64url as RFC 7636 asks.
-getrandom = "0.3"
+getrandom = "0.4"
 base64 = "0.23"
 # The filesystem sandbox opens everything beneath a directory handle, so a path can't escape the
 # agent's folder through `..` or a symlink, even if the folder changes under it (TOCTOU).
