@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "pnpm install --frozen-lockfile --filter @corral/docs",
+  "buildCommand": "pnpm --filter @corral/docs build",
+  "outputDirectory": "apps/docs/.vitepress/dist",
+  "cleanUrls": true
+}
