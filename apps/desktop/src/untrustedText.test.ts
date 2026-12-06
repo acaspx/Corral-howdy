@@ -6,15 +6,20 @@ import { ESLint } from "eslint";
 // HTML or a javascript: URL; the lint refuses each way of doing it. The CSP half of TP-IPC-03 is
 // tp_shell_03 in src-tauri/src/lib.rs. ESLint runs from apps/desktop, as `pnpm lint` does.
 
+// ESLint loads its config and plugins once per instance, which takes seconds on a cold CI runner;
+// one instance serves every case, and each case gets time for that first load.
+const LINT_TIMEOUT_MS = 60_000;
+let eslint: ESLint | undefined;
+
 async function problems(code: string): Promise<string[]> {
-  const eslint = new ESLint();
+  eslint ??= new ESLint();
   const [result] = await eslint.lintText(code, {
     filePath: "src/Example.tsx",
   });
   return (result?.messages ?? []).map((m) => m.ruleId ?? "parse");
 }
 
-describe("untrusted text in the window", () => {
+describe("untrusted text in the window", { timeout: LINT_TIMEOUT_MS }, () => {
   it("TP-IPC-03 rendering text is fine", async () => {
     expect(
       await problems(
