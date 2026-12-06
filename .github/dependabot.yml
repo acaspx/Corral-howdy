@@ -18,6 +18,9 @@ updates:
     directory: /
     schedule: { interval: weekly }
     groups:
+      # Storybook's packages only work at the same version, so every update to them, majors
+      # included, comes as one PR (#225 and #226 split 11.0 in two, and neither could pass).
+      storybook: { patterns: ["storybook", "@storybook/*"] }
       npm: { patterns: ["*"], update-types: [minor, patch] }
     ignore:
       # typescript-eslint supports TypeScript < 6.1; bump together, by hand.
