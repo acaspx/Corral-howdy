@@ -8,6 +8,7 @@
 //! command that was approved. The folder check is a bound on where it starts, not a sandbox: an
 //! approved command can do anything the user can, which is why every one asks (T32).
 
+use super::limits::{Limits, find, limited};
 use super::process::signal_group;
 use corral_core::domain::ActionClass;
 use corral_tools::{BoxFuture, Tool, ToolError};
@@ -171,8 +172,18 @@ impl Terminals {
 
     /// Starts a checked command and returns its terminal's id.
     fn start(&self, start: Start) -> Result<String, String> {
-        let mut child = Command::new(&start.program)
-            .args(&start.args)
+        // The same limits as the agent's (TP-ACP-20).
+        let path = start
+            .env
+            .iter()
+            .chain(self.env.iter())
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, v)| v.as_str());
+        let found = find(std::path::Path::new(&start.program), path)
+            .map_err(|e| format!("Corral couldn't start {}: {e}", start.program))?;
+        let (program, args) = limited(&found, &start.args, &Limits::AGENT);
+        let mut child = Command::new(program)
+            .args(args)
             .current_dir(&start.cwd)
             .env_clear()
             .envs(self.env.iter().cloned())
