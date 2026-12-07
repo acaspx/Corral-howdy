@@ -140,11 +140,12 @@ impl AgentProcess {
         self.reaper.as_ref().map(|(child, _)| child.id())
     }
 
-    /// The end of the agent's stderr, at most [`STDERR_KEPT`] bytes. Untrusted text.
+    /// The end of the agent's stderr, at most [`STDERR_KEPT`] bytes, with anything key-shaped
+    /// redacted (T6, TP-SEC-04). Untrusted text.
     pub fn stderr_tail(&self) -> String {
         self.stderr
             .lock()
-            .map(|kept| String::from_utf8_lossy(&kept).into_owned())
+            .map(|kept| corral_core::redact::redact(&String::from_utf8_lossy(&kept)).into_owned())
             .unwrap_or_default()
     }
 

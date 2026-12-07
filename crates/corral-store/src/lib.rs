@@ -482,6 +482,9 @@ fn configure(conn: &Connection) -> Result<(), StoreError> {
 
 /// Inserts `event` chained from `prev_hash` and returns its hash. Caller checked `seq`.
 fn insert(tx: &Transaction<'_>, event: &Event, prev_hash: &str) -> Result<String, StoreError> {
+    // Nothing key-shaped is written down (T6, TP-SEC-01): the hash chains the redacted event, so
+    // what's stored is what verifies.
+    let event = &redacted(event)?;
     let hash = chain_hash(prev_hash, &event.to_json()?);
     tx.execute(
         &format!("INSERT INTO events ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"),
@@ -498,6 +501,16 @@ fn insert(tx: &Transaction<'_>, event: &Event, prev_hash: &str) -> Result<String
         ],
     )?;
     Ok(hash)
+}
+
+/// `event` with every key-shaped string in it redacted ([`corral_core::redact`]); the event
+/// itself when there's nothing to redact.
+fn redacted(event: &Event) -> Result<std::borrow::Cow<'_, Event>, StoreError> {
+    let json = event.to_json()?;
+    match corral_core::redact::redact(&json) {
+        std::borrow::Cow::Borrowed(_) => Ok(std::borrow::Cow::Borrowed(event)),
+        std::borrow::Cow::Owned(clean) => Ok(std::borrow::Cow::Owned(Event::from_json(&clean)?)),
+    }
 }
 
 /// Whether a run whose last event is `kind` has ended (nothing left to recover).
