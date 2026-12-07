@@ -1,4 +1,5 @@
-//! Resource limits on CLI agents and the commands they run (security model T14, TP-ACP-20;
+//! Resource limits on CLI agents, the commands they run and MCP servers (security model T14,
+//! TP-ACP-20, TP-MCP-100;
 //! security review 2026-12-03, open item 3). Each starts under limits on CPU time, open files,
 //! file size and how many more processes it may start, so a runaway loop, a fork bomb or a file
 //! that fills the disk is stopped by the system, whether or not Stop all reaches it first. Limits
@@ -55,7 +56,7 @@ exec /usr/bin/env -u SHLVL -u PWD -u OLDPWD -u _ "$@""#;
 /// Where `program` is: itself when it names a path, otherwise the first match on `path` (the
 /// `PATH` the program will get, or Corral's when it gets none). Checked before the limits wrap it, so a missing program fails as
 /// plainly as it would unwrapped.
-pub(crate) fn find(program: &Path, path: Option<&str>) -> std::io::Result<PathBuf> {
+pub fn find(program: &Path, path: Option<&str>) -> std::io::Result<PathBuf> {
     let missing = || {
         std::io::Error::new(
             std::io::ErrorKind::NotFound,
@@ -81,7 +82,7 @@ pub(crate) fn find(program: &Path, path: Option<&str>) -> std::io::Result<PathBu
 }
 
 /// The program to start instead of `program args`, so it runs under `limits`.
-pub(crate) fn limited<A: Into<OsString>>(
+pub fn limited<A: Into<OsString>>(
     program: &Path,
     args: impl IntoIterator<Item = A>,
     limits: &Limits,

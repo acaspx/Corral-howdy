@@ -12,6 +12,7 @@ use super::{
     McpClient, McpCommand, McpError, McpList, McpProcess, McpTool, RemoteConfig, ServerConfig,
     ToolList, offer,
 };
+use crate::child::Reaper;
 use crate::{BoxFuture, ToolGateway};
 use corral_core::ids::AgentId;
 use corral_policy::Policy;
@@ -316,6 +317,9 @@ pub struct ProcessConnector {
     http: Option<Arc<dyn Http>>,
     /// Where sign-ins are kept and how their tokens are refreshed.
     oauth: Option<(Arc<dyn SignIns>, Arc<dyn Fetch>)>,
+    /// What takes a local server down if Corral dies (TP-MCP-101), or why there's nothing, in
+    /// which case local servers don't start. None: no reaper (tests).
+    reaper: Option<Result<Reaper, String>>,
 }
 
 impl ProcessConnector {
@@ -327,6 +331,17 @@ impl ProcessConnector {
             parent,
             http: None,
             oauth: None,
+            reaper: None,
+        }
+    }
+
+    /// The same, with `reaper` watching each local server, so it's taken down if Corral dies
+    /// (T26, TP-MCP-101). The app passes [`Reaper::this_executable`]; if that failed, local
+    /// servers don't start.
+    pub fn with_reaper(self, reaper: Result<Reaper, String>) -> Self {
+        Self {
+            reaper: Some(reaper),
+            ..self
         }
     }
 
@@ -372,9 +387,20 @@ impl Connector for ProcessConnector {
             secrets,
         };
         let (name, parent) = (config.name.clone(), self.parent.clone());
+        let reaper = match &self.reaper {
+            None => None,
+            Some(Ok(reaper)) => Some(reaper.clone()),
+            Some(Err(why)) => {
+                let why = format!(
+                    "{name} didn't start, because nothing could stop it if Corral quit unexpectedly: {why}"
+                );
+                return Box::pin(async move { Err(why) });
+            }
+        };
         Box::pin(async move {
             let (mut process, stdout, stdin) =
-                McpProcess::spawn(&command, parent).map_err(|e| e.to_string())?;
+                McpProcess::spawn_with(&command, parent, reaper.as_ref())
+                    .map_err(|e| e.to_string())?;
             let started = async {
                 let (client, _) = McpClient::connect(&name, stdout, stdin).await?;
                 let tools = client.tools().await?;

@@ -12,10 +12,8 @@
 mod claude_code;
 mod driver;
 mod host;
-mod limits;
 mod pin;
 mod process;
-mod reaper;
 mod rpc;
 mod session;
 mod terminal;
@@ -26,10 +24,10 @@ pub use host::{
     AcpHost, Gated, PermissionAsk, Permit, Refusing, TerminalCall, permission_tool,
     permission_tools,
 };
-pub use limits::Limits;
 pub use pin::sha256_file;
 pub use process::{AgentCommand, AgentProcess, PASSED_ON, STDERR_KEPT, scrubbed_env};
-pub use reaper::{GRACE, REAP_FLAG, Reaper, reap_if_asked, run as reap};
+// The guards live with the MCP servers they also protect (corral_tools::child).
+pub use corral_tools::child::{GRACE, Limits, REAP_FLAG, Reaper, reap_if_asked, run as reap};
 pub use rpc::{MAX_LINE, RpcError};
 pub use session::{AcpSession, AcpUpdate, StopReason, TurnUsage};
 pub use terminal::{OUTPUT_KEPT, Start, Terminals, command_line};

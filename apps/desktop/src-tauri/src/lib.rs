@@ -149,8 +149,11 @@ fn mcp_servers(
             Ok(None) => Err(format!("there's no Keychain item for {item}")),
             Err(e) => Err(e.to_string()),
         });
+    // The app is its own reaper: if Corral is force-quit or crashes, each local server and
+    // everything it started are taken down (T26, TP-MCP-101). Without one, they don't start.
     let mut connector =
-        corral_tools::mcp::ProcessConnector::new(lookup, std::env::vars().collect());
+        corral_tools::mcp::ProcessConnector::new(lookup, std::env::vars().collect())
+            .with_reaper(corral_tools::child::Reaper::this_executable());
     // Signed-in remote servers' tokens are read from, and refreshed into, the Keychain.
     match corral_tools::mcp::ReqwestHttp::new() {
         Ok(fetch) => {
