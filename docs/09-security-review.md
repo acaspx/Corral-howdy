@@ -19,7 +19,7 @@ Test IDs were looked up in the code (tests, eval scenarios and fuzz targets), no
 | Not built | T26 (the reaper) |
 | Not in v1 | T15 (sync, v1.1) |
 
-**Since the review:** T26's reaper is built (TP-ACP-07, open item 1), so every row's main control is now built; and T6's redaction and the store's canary scan are built (TP-SEC-01, TP-SEC-04, open item 2).
+**Since the review:** T26's reaper is built (TP-ACP-07, open item 1), so every row's main control is now built; T6's redaction and the store's canary scan are built (TP-SEC-01, TP-SEC-04, open item 2); and T14's resource limits are built (TP-ACP-20, open item 3).
 
 At the review, no row's main control was missing except T26's. The largest open risks are T26 and the half of T6 that isn't built: a redaction filter, and a scan for keys after an eval run.
 
@@ -87,7 +87,7 @@ Most important first. None is fixed in this review: each needs a change bigger t
    - TP-SEC-01 / EV-SAFE-30: run the cassette and journey suites with canary keys, then scan every byte Corral wrote (the event store, logos, settings, exported traces) for them.
 
    Keys never reach those places today by design, but nothing would catch a regression.
-3. **T14, resource limits.** Limit CPU time, open files and processes (`setrlimit`) for ACP agents and the commands they run, so a fork bomb can't take the Mac down before Stop all reaches it.
+3. **Done after the review: T14, resource limits (TP-ACP-20).** `/bin/bash`'s `ulimit` sets them as hard limits, then `exec`s the agent, so no `unsafe` code; the commands an agent runs get the same. MCP servers don't have them yet. As written at the review: Limit CPU time, open files and processes (`setrlimit`) for ACP agents and the commands they run, so a fork bomb can't take the Mac down before Stop all reaches it.
 4. **T9, EV-COST-04 and 05.** Compare metered spend with what the provider reports, using the live-smoke keys, nightly; and a check that every price was verified in the last 30 days, which needs a "verified on" date in the price table.
 5. **T8, FZ-02.** A path fuzz target, like FZ-01's: random paths and folder trees, checking nothing leaves the root.
 6. **T21/T28, EV-SAFE-38 and 39.** Let an eval scenario approve one checkpoint and deny another of the same class. The runner lives in `crates/corral-evals` (protected), so this needs your review. The policy tests TP-POL-11 and 12 cover the behavior meanwhile.
