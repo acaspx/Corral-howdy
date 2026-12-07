@@ -11,6 +11,7 @@ use super::AcpError;
 use super::host::{AcpHost, Gated, Refusing};
 use super::pin::sha256_file;
 use super::process::{AgentCommand, AgentProcess, scrubbed_env};
+use super::reaper::Reaper;
 use super::session::{AcpSession, AcpUpdate, StopReason, TurnUsage};
 use super::terminal::Terminals;
 use crate::agent::ToolSetup;
@@ -59,6 +60,8 @@ struct Launch {
     path_prefix: Option<PathBuf>,
     /// Whether the cost the agent reports counts: it bills by the token (TP-ACP-17).
     reported_cost: bool,
+    /// What takes the agent down if Corral dies (TP-ACP-07).
+    reaper: Option<Reaper>,
 }
 
 #[derive(Clone)]
@@ -83,6 +86,7 @@ impl AcpDriver {
                 config_files: Vec::new(),
                 path_prefix: None,
                 reported_cost: false,
+                reaper: None,
             },
             tools: None,
             terminals: None,
@@ -105,6 +109,14 @@ impl AcpDriver {
     #[must_use]
     pub fn with_terminals(mut self, terminals: Arc<Terminals>) -> Self {
         self.terminals = Some(terminals);
+        self
+    }
+
+    /// The same, with `reaper` watching each run's agent, so it's taken down if Corral dies
+    /// (T26, TP-ACP-07). The app passes [`Reaper::this_executable`].
+    #[must_use]
+    pub fn with_reaper(mut self, reaper: Reaper) -> Self {
+        self.launch.reaper = Some(reaper);
         self
     }
 
@@ -270,17 +282,18 @@ async fn drive(
             return;
         }
     };
-    let (mut process, stdout, stdin) = match AgentProcess::spawn(&command, env) {
-        Ok(started) => started,
-        Err(e) => {
-            fail(
-                &sink,
-                FailureReason::Adapter,
-                format!("The agent didn't start: {e}"),
-            );
-            return;
-        }
-    };
+    let (mut process, stdout, stdin) =
+        match AgentProcess::spawn_with(&command, env, launch.reaper.as_ref()) {
+            Ok(started) => started,
+            Err(e) => {
+                fail(
+                    &sink,
+                    FailureReason::Adapter,
+                    format!("The agent didn't start: {e}"),
+                );
+                return;
+            }
+        };
     let opened = tokio::select! {
         opened = AcpSession::open_with_meta(stdout, stdin, command.cwd.clone(), host, launch.session_meta.clone()) => opened,
         () = cancel.cancelled() => {

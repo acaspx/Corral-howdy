@@ -14,6 +14,7 @@ mod driver;
 mod host;
 mod pin;
 mod process;
+mod reaper;
 mod rpc;
 mod session;
 mod terminal;
@@ -26,6 +27,7 @@ pub use host::{
 };
 pub use pin::sha256_file;
 pub use process::{AgentCommand, AgentProcess, PASSED_ON, STDERR_KEPT, scrubbed_env};
+pub use reaper::{GRACE, REAP_FLAG, Reaper, reap_if_asked, run as reap};
 pub use rpc::{MAX_LINE, RpcError};
 pub use session::{AcpSession, AcpUpdate, StopReason, TurnUsage};
 pub use terminal::{OUTPUT_KEPT, Start, Terminals, command_line};
