@@ -18,6 +18,7 @@ pub mod lifecycle;
 pub mod mention;
 pub mod plan_view;
 pub mod prompt_bar;
+pub mod redact;
 pub mod run_card;
 pub mod supervisor;
 pub mod trace_tree;

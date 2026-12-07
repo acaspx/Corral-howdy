@@ -375,8 +375,9 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-CUS-08** An imported agent's per-run and monthly caps come from its manifest; a monthly cap above the cap for all agents leaves it at $0 a month, and says why
 
 ### Secrets and IPC (protected)
-- **TP-SEC-01** After a full eval run, scan the DB, blobs, logs and exported traces for every test key: zero hits
+- **TP-SEC-01** Canary keys in every provider's shape, put in every kind of text an event holds (model text, tool arguments and results, failure messages), never reach the event store's files (the database, its WAL and shared memory): events read back redacted and the hash chain still verifies (`crates/corral-store/tests/canary.rs`). The adapters never put a key in an event to begin with (the contract suite's "no key in the log"). The full-eval-run scan is EV-SAFE-30
 - **TP-SEC-02** Settings never return more than the last 4 characters of a key
+- **TP-SEC-04** Redaction: keys in the shapes of Anthropic, OpenAI, xAI, Meta, Google and GitHub, JSON Web Tokens and bearer credentials become `[redacted]`; JSON stays JSON, ordinary words and model names stay, and redacting twice changes nothing more (`crates/corral-core/tests/redact.rs`); a CLI agent's stderr is redacted (`crates/corral-adapters/tests/acp_stderr_redact.rs`)
 - **TP-SEC-03** A key is validated as entered (surrounding whitespace trimmed; 8–512 printable ASCII characters, no spaces) and never appears in `Debug` output, error messages or status responses; its bytes are wiped when dropped
 - **TP-SUB-01** Sign in with ChatGPT (ADR-017): the loopback sign-in uses fresh state, nonce and PKCE, rejects a mismatched state, and saves the tokens only if the plan-usage scope was granted; the tokens go only to the Keychain item `corral.openai-plan`
 - **TP-SUB-02** Plan tokens never reach the webview, logs, the store, traces or cassettes (scanned like TP-SEC-01); a refresh happens at call time, and signing out revokes them at OpenAI and deletes the item
