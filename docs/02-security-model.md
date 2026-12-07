@@ -33,7 +33,7 @@ Corral holds API keys and can make agents act on a user's behalf. Treat it like 
 | T11 | Audit log tampering | Hash-chained events; verify on open; tamper → banner + read-only | TP-STORE-05 |
 | T12 | Supply chain (crates, npm, Swift packages) | `cargo-deny`, `npm audit --omit=dev`, lockfiles, Dependabot, pinned GitHub Actions by SHA, SBOM per release, GitHub artifact attestations | CI `security` job |
 | T13 | Tampered release binary | Developer ID signing, notarization, updater signature verification | Release checklist; `release.yml` checks the signature, team, hardened runtime, Gatekeeper and both notarization tickets before drafting ([08-releasing.md](08-releasing.md)) |
-| T14 | ACP child process abuse (fork bombs, lingering processes) | Process group per run; kill on cancel; resource limits; env scrubbed to explicit allowlist | TP-ACP-05, EV-STOP-02 |
+| T14 | ACP child process abuse (fork bombs, lingering processes) | Process group per run; kill on cancel; resource limits on the agent and the commands it runs (4 h of CPU per process, 4096 open files, 4 GB per file, 512 more processes than were running), set as hard limits so nothing under them can raise them; env scrubbed to explicit allowlist | TP-ACP-05, TP-ACP-20, EV-STOP-02 |
 | T15 | Sync server reads user data | E2E encryption; server only sees ciphertext; keys never sync | TP-SYNC-* (v1.1) |
 | T16 | Using unofficial consumer-agent wrappers leaks account credentials / breaks ToS | Product rule ADR-005: not supported | Review gate |
 | T17 | Glass effect used as a pretext to capture the screen | Backdrop is system Liquid Glass (no permission), or the wallpaper file as a fallback; Screen Recording is never requested (ADR-010) | TP-GLASS-04 |

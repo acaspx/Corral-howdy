@@ -6,6 +6,7 @@
 //! With a [`Reaper`], the group is also taken down if Corral itself dies (TP-ACP-07).
 
 use super::AcpError;
+use super::limits::{Limits, find, limited};
 use super::reaper::{self, Reaper};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -74,14 +75,33 @@ impl AgentProcess {
     }
 
     /// As [`AgentProcess::spawn`], and with `reaper` watching the group, so it's taken down if
-    /// Corral dies. If the reaper can't start, the agent is stopped and doesn't run.
+    /// Corral dies. If the reaper can't start, the agent is stopped and doesn't run. The agent runs
+    /// under [`Limits::AGENT`] (TP-ACP-20).
     pub fn spawn_with(
         command: &AgentCommand,
         env: Vec<(String, String)>,
         reaper: Option<&Reaper>,
     ) -> Result<(Self, ChildStdout, ChildStdin), AcpError> {
-        let mut child = Command::new(&command.program)
-            .args(&command.args)
+        Self::spawn_limited(command, env, reaper, &Limits::AGENT)
+    }
+
+    /// As [`AgentProcess::spawn_with`], under `limits`.
+    pub fn spawn_limited(
+        command: &AgentCommand,
+        env: Vec<(String, String)>,
+        reaper: Option<&Reaper>,
+        limits: &Limits,
+    ) -> Result<(Self, ChildStdout, ChildStdin), AcpError> {
+        let path = env
+            .iter()
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, v)| v.as_str());
+        let found = find(&command.program, path).map_err(|e| {
+            AcpError::Io(format!("couldn't start {}: {e}", command.program.display()))
+        })?;
+        let (program, args) = limited(&found, &command.args, limits);
+        let mut child = Command::new(program)
+            .args(args)
             .current_dir(&command.cwd)
             .env_clear()
             .envs(env)
