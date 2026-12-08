@@ -56,6 +56,9 @@ public final class CorralCardController {
     public var openedFromKeyboard: Bool { keyboardDrop != nil }
     /// The card closed.
     public var onDismiss: () -> Void = {}
+    /// The card for this drop is showing now, or (with `nil`) none is: the trace dims the other
+    /// columns meanwhile (docs/07 §7.2).
+    public var onShown: (String?) -> Void = { _ in }
     /// Which hover detector drives the card.
     public var hoverSource: CorralHoverSource = .swiftUI {
         didSet { updatePolling() }
@@ -78,7 +81,19 @@ public final class CorralCardController {
     /// The checkpoint each card was stepped to, by ID, so a step survives others being answered.
     private var steps: [String: String] = [:]
     /// The drop whose card is showing, for how the next change moves (docs/07 §7.2).
-    private var shownID: String?
+    private var shownID: String? {
+        didSet {
+            if shownID != oldValue { onShown(shownID) }
+        }
+    }
+    /// The state the card last showed, and the model it showed it with, so a change of state
+    /// crossfades (`motion.swap`).
+    private var swapKey: String?
+    private var swapModel: CorralCardModel?
+    /// The previous state, fading out over the live card, and when that began.
+    private var swapGhost: CorralCardModel?
+    private var swapAt: TimeInterval = -.infinity
+    private var swapTimer: Timer?
     /// The card is fading out; it leaves the screen when the fade ends, unless it reopens first.
     private var closing = false
 
@@ -99,6 +114,7 @@ public final class CorralCardController {
         monitors.removeAll()
         deadlineTimer?.invalidate()
         pollTimer?.invalidate()
+        swapTimer?.invalidate()
         closing = false
         shownID = nil
         panel.orderOut(nil)
@@ -205,7 +221,15 @@ public final class CorralCardController {
         let base = CorralCardModel(agentName: agent.name, card: cards[id], linkedApp: agent.linkedApp,
                                     linkedStatus: agent.linkedStatus)
         let model = base.showing(base.index(of: steps[id]))
-        host.rootView = AnyView(
+        crossfade(to: model, drop: id)
+        let ghost = swapGhost.map { old in
+            // The state before, drawn once more to fade out over the live card. It takes no
+            // focus (never pinned), no clicks and no VoiceOver.
+            AnyView(CorralCardView(model: old, pinned: false, onButton: { _ in }, onTask: { _ in },
+                                   onClose: {}, onPointerInside: { _ in }, step: old.step)
+                .disabled(true))
+        }
+        host.rootView = AnyView(CorralCardSwap(ghost: ghost, since: swapAt, reduceMotion: Self.reduceMotion) {
             CorralCardView(
                 model: model,
                 pinned: state.pinned,
@@ -236,7 +260,7 @@ public final class CorralCardController {
                 }
             )
             .id(id)
-        )
+        })
         let size = Self.measure(host.rootView)
         let target = frame(for: size, above: drop)
         let wasShowing = panel.isVisible && !closing ? shownID : nil
@@ -278,6 +302,29 @@ public final class CorralCardController {
         }
     }
 
+    /// Starts a crossfade if the card showing changes state or drop (`motion.swap`): the live card
+    /// fades in while the state before fades out over it, so what's typed in the live card stays.
+    private func crossfade(to model: CorralCardModel, drop id: String) {
+        let key = CorralCardMotion.swapKey(drop: id, needsYou: model.approval != nil,
+                                           failed: model.error != nil, done: model.answer != nil)
+        let showing = panel.isVisible && !closing
+        if showing, let before = swapKey, before != key, let old = swapModel {
+            swapGhost = old
+            swapAt = Date().timeIntervalSinceReferenceDate
+            swapTimer?.invalidate()
+            swapTimer = Timer.scheduledTimer(withTimeInterval: CorralMotion.swap.duration + 0.001,
+                                             repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.swapGhost = nil
+                    self.render()
+                }
+            }
+        }
+        swapKey = key
+        swapModel = model
+    }
+
     /// Whether macOS's Reduce Motion is on: the card then fades without rising, and jumps between
     /// drops (docs/07 §7.2).
     static var reduceMotion: Bool {
@@ -298,6 +345,11 @@ public final class CorralCardController {
     private func close() {
         closing = true
         shownID = nil
+        // A card that opens again starts fresh, not crossfading from what it showed before.
+        swapKey = nil
+        swapModel = nil
+        swapGhost = nil
+        swapTimer?.invalidate()
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = CorralMotion.exit.duration
             context.timingFunction = CorralMotion.easeOutTiming

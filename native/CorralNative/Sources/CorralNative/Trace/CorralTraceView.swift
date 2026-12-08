@@ -2,6 +2,8 @@
 // The trace tree (docs/07 §8.3): a column per running task, each a prompt pill on dark glass, a
 // hairline stem, the task card, another stem and the subtask stack, with a 1 pt wire into the
 // agent's drop that turns maroon while it waits on you. "+N more running" sits beside them.
+// Columns build up, advance and fold (docs/07 §7.2): each piece's look comes from the trace clock,
+// drawn on a timeline that runs only while something moves.
 
 import SwiftUI
 
@@ -18,6 +20,11 @@ final class CorralTraceModel: ObservableObject {
     var onOpen: (String) -> Void = { _ in }
     /// A subtask stack was clicked.
     var onFan: (String) -> Void = { _ in }
+    /// Which column is building up, advancing, folding or dimmed, and since when.
+    @Published var clock = CorralTraceClock()
+    /// Whether anything is moving, so the timeline runs; set by the controller.
+    @Published var moving = false
+    @Published var reduceMotion = false
 }
 
 struct CorralTraceRoot: View {
@@ -27,13 +34,22 @@ struct CorralTraceRoot: View {
     static let maroon = CorralCardView.maroon
 
     var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !model.moving)) { context in
+            tree(at: context.date.timeIntervalSinceReferenceDate)
+        }
+        .transaction { $0.animation = nil }
+    }
+
+    private func tree(at now: TimeInterval) -> some View {
         let columns = model.trace.columns
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: CorralTraceLayout.columnGap) {
                 ForEach(columns, id: \.id) { column in
                     CorralTraceColumnView(column: column, fanned: model.fanned.contains(column.id),
                                           onOpen: { model.onOpen(column.id) },
-                                          onFan: { model.onFan(column.id) })
+                                          onFan: { model.onFan(column.id) },
+                                          looks: looks(column, at: now))
+                        .opacity(model.clock.opacity(of: column.id, at: now))
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -49,21 +65,41 @@ struct CorralTraceRoot: View {
             }
             .frame(width: model.width)
             if model.wires {
-                wires(columns)
+                wires(columns, at: now)
                     .frame(width: model.width, height: CorralTraceLayout.wireHeight)
             }
         }
-        .transaction { $0.animation = nil }
     }
 
-    private func wires(_ columns: [CorralTrace.Column]) -> some View {
+    /// How each piece of `column` looks at `now`.
+    private func looks(_ column: CorralTrace.Column, at now: TimeInterval) -> CorralTraceColumnView.Looks {
+        let clock = model.clock
+        let reduce = model.reduceMotion
+        var looks = CorralTraceColumnView.Looks(
+            pill: clock.look(.pill, of: column.id, at: now, reduceMotion: reduce),
+            card: clock.look(.card, of: column.id, at: now, reduceMotion: reduce),
+            stack: clock.look(.stack, of: column.id, at: now, reduceMotion: reduce),
+            leaving: clock.leaving[column.id] != nil)
+        if let advance = clock.advanced[column.id] {
+            let elapsed = now - advance.at
+            looks.finished = (advance.from, CorralTraceMotion.finished(at: elapsed, reduceMotion: reduce))
+            looks.arriving = CorralTraceMotion.arriving(at: elapsed, reduceMotion: reduce)
+        }
+        return looks
+    }
+
+    private func wires(_ columns: [CorralTrace.Column], at now: TimeInterval) -> some View {
         let centers = CorralTraceLayout.columnCenters(count: columns.count, width: model.width)
         return ZStack {
             ForEach(Array(zip(columns, centers)), id: \.0.id) { column, x in
                 let end = model.anchors[column.id] ?? x
+                let look = model.clock.look(.wire, of: column.id, at: now, reduceMotion: model.reduceMotion)
+                // The wire runs from the column down to the drop and draws from the drop up.
                 Self.path(CorralTraceLayout.wire(from: CGPoint(x: x, y: 0),
                                                  to: CGPoint(x: end, y: CorralTraceLayout.wireHeight)))
+                    .trim(from: 1 - look.trim, to: 1)
                     .stroke(column.status == .needsYou ? Self.maroon : Self.ink.opacity(0.45), lineWidth: 1)
+                    .opacity(look.opacity * model.clock.opacity(of: column.id, at: now))
             }
         }
         .accessibilityHidden(true)
@@ -87,11 +123,25 @@ struct CorralTraceRoot: View {
 }
 
 struct CorralTraceColumnView: View {
+    /// How each piece looks at this moment (docs/07 §7.2).
+    struct Looks {
+        var pill = CorralTraceMotion.Look.rest
+        var card = CorralTraceMotion.Look.rest
+        var stack = CorralTraceMotion.Look.rest
+        /// The column is folding: it no longer takes clicks or reads to VoiceOver.
+        var leaving = false
+        /// The subtask that just finished, fading and lifting over the current one.
+        var finished: (CorralTrace.Subtask, CorralTraceMotion.Look)?
+        /// The current subtask, rising from its peek.
+        var arriving = CorralTraceMotion.Look.rest
+    }
+
     let column: CorralTrace.Column
     /// The subtask stack is fanned out: what's left shows in full.
     var fanned = false
     var onOpen: () -> Void = {}
     var onFan: () -> Void = {}
+    var looks = Looks()
 
     static let ink = CorralCardView.ink
     static let maroon = CorralCardView.maroon
@@ -100,23 +150,30 @@ struct CorralTraceColumnView: View {
         VStack(spacing: 0) {
             promptPill
                 .accessibilityHidden(true)
+                .corralLook(looks.pill)
             stem
+                .corralLook(looks.card)
             Button(action: onOpen) { taskCard }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.label(column))
                 .accessibilityHint("Opens this run's trace")
                 .help("Open the trace")
+                .corralLook(looks.card)
             if let subtask = column.subtask {
                 stem
+                    .corralLook(looks.stack)
                 Button(action: onFan) { subtaskStack(subtask) }
                     .buttonStyle(.plain)
                     .disabled(column.next.isEmpty)
                     .accessibilityLabel(Self.stackLabel(column, subtask: subtask))
                     .accessibilityHint(column.next.isEmpty ? "" : fanned ? "Folds what's left" : "Shows what's left")
+                    .corralLook(looks.stack)
             }
         }
         .frame(width: CorralTraceLayout.columnWidth)
         .accessibilityElement(children: .contain)
+        .allowsHitTesting(!looks.leaving)
+        .accessibilityHidden(looks.leaving)
     }
 
     private var promptPill: some View {
@@ -175,7 +232,7 @@ struct CorralTraceColumnView: View {
     private func subtaskStack(_ subtask: CorralTrace.Subtask) -> some View {
         if fanned {
             VStack(spacing: 4) {
-                subtaskCard(header: "SUBTASK \(subtask.step) OF \(subtask.total)", title: subtask.title)
+                current(subtask)
                 ForEach(Array(column.next.enumerated()), id: \.offset) { index, title in
                     subtaskCard(header: "NEXT · \(subtask.step + index + 1) OF \(subtask.total)", title: title)
                         .opacity(0.75)
@@ -211,9 +268,28 @@ struct CorralTraceColumnView: View {
                     .padding(.horizontal, CGFloat(index + 1) * 6)
                     .offset(y: CGFloat(index + 1) * 6)
             }
-            subtaskCard(header: "SUBTASK \(subtask.step) OF \(subtask.total)", title: subtask.title)
+            current(subtask)
         }
         .padding(.bottom, CGFloat(column.next.count) * 6)
+    }
+
+    /// The current subtask's card, rising from its peek while the one just finished fades and
+    /// lifts over it. Offsets don't move the layout, so the stack keeps its size throughout.
+    private func current(_ subtask: CorralTrace.Subtask) -> some View {
+        subtaskCard(header: Self.header(subtask), title: subtask.title)
+            .offset(y: looks.arriving.offset)
+            .overlay(alignment: .top) {
+                if let finished = looks.finished, finished.1.opacity > 0 {
+                    subtaskCard(header: Self.header(finished.0), title: finished.0.title)
+                        .corralLook(finished.1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+
+    nonisolated static func header(_ subtask: CorralTrace.Subtask) -> String {
+        "SUBTASK \(subtask.step) OF \(subtask.total)"
     }
 
     nonisolated static func statusText(_ status: CorralTrace.Status) -> String {
@@ -239,5 +315,13 @@ struct CorralTraceColumnView: View {
             label += " Subtask \(subtask.step) of \(subtask.total): \(subtask.title)."
         }
         return label
+    }
+}
+
+extension View {
+    /// A piece of the trace column at one moment of its choreography: faded and moved, never
+    /// resized, so the column's layout stays put.
+    func corralLook(_ look: CorralTraceMotion.Look) -> some View {
+        opacity(look.opacity).offset(y: look.offset)
     }
 }

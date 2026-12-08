@@ -54,6 +54,24 @@ public enum CorralMotion {
     /// A done or error badge pops in from this scale.
     public static let badgeScale: CGFloat = 0.9
 
+    /// The brand's ease-out at `t` (0 to 1, clamped): `cubic-bezier(0.23, 1, 0.32, 1)`, solved for
+    /// x by bisection, for motion drawn frame by frame (the trace column, TP-MOTION-07).
+    public static func eased(_ t: Double) -> Double {
+        let x = min(max(t, 0), 1)
+        if x == 0 || x == 1 { return x }
+        func bezier(_ s: Double, _ p1: Double, _ p2: Double) -> Double {
+            let u = 1 - s
+            return 3 * p1 * s * u * u + 3 * p2 * s * s * u + s * s * s
+        }
+        var low = 0.0
+        var high = 1.0
+        for _ in 0..<48 {
+            let mid = (low + high) / 2
+            if bezier(mid, easeOut[0], easeOut[2]) < x { low = mid } else { high = mid }
+        }
+        return min(bezier((low + high) / 2, easeOut[1], easeOut[3]), 1)
+    }
+
     /// The ease-out for AppKit and Core Animation.
     public static var easeOutTiming: CAMediaTimingFunction {
         CAMediaTimingFunction(controlPoints: Float(easeOut[0]), Float(easeOut[1]),
@@ -128,6 +146,26 @@ public enum CorralCardMotion {
         case exit
         /// Moving to another drop with the card open: glide there, or jump under Reduce Motion.
         case retarget(animated: Bool)
+    }
+
+    /// How far through a state crossfade `elapsed` seconds in, from 0 to 1 (`motion.swap`).
+    public static func swapPhase(at elapsed: TimeInterval) -> Double {
+        CorralTraceMotion.progress(elapsed, after: 0, over: CorralMotion.swap.duration)
+    }
+
+    /// The outgoing state's blur at `phase`: none at either end, 2 pt at the midpoint. None under
+    /// Reduce Motion.
+    public static func swapBlur(at phase: Double, reduceMotion: Bool) -> CGFloat {
+        guard !reduceMotion else { return 0 }
+        let p = min(max(phase, 0), 1)
+        return CGFloat(8 * p * (1 - p))
+    }
+
+    /// What a crossfade is keyed on: the drop and the card's state (working, needs you, done,
+    /// failed). Stepping between checkpoints or a ticking status line isn't a new state.
+    public static func swapKey(drop: String, needsYou: Bool, failed: Bool, done: Bool) -> String {
+        let state = needsYou ? "needs-you" : failed ? "failed" : done ? "done" : "working"
+        return "\(drop) \(state)"
     }
 
     /// The move from the card showing for `shown` to one for `next`.

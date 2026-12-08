@@ -256,3 +256,22 @@ func cardSwap() {
     #expect(needsYou == CorralCardMotion.swapKey(drop: "a", needsYou: true, failed: false, done: true),
             "needs you wins: an answer waiting behind a checkpoint is still needs you")
 }
+
+@Test("TP-MOTION-11 the dimming takes the card's own enter as it opens, and its exit as it closes")
+func columnsDimOverTime() {
+    var clock = CorralTraceClock()
+    #expect(clock.opacity(of: "b", at: 0) == 1, "no card open")
+    clock.focus("a", at: 1)
+    #expect(clock.opacity(of: "b", at: 1) == 1)
+    let halfway = clock.opacity(of: "b", at: 1 + CorralMotion.enter.duration / 2)
+    #expect(halfway < 1 && halfway > 0.28)
+    #expect(near(clock.opacity(of: "b", at: 1 + CorralMotion.enter.duration), 0.28))
+    #expect(clock.opacity(of: "a", at: 1.05) == 1, "the open card's own column stays")
+    #expect(clock.moving(at: 1.1, reduceMotion: false))
+    #expect(!clock.moving(at: 1 + CorralMotion.enter.duration, reduceMotion: false))
+    clock.focus("a", at: 2)
+    #expect(clock.focusing.at == 1, "the same card again changes nothing")
+    clock.focus(nil, at: 3)
+    #expect(near(clock.opacity(of: "b", at: 3), 0.28))
+    #expect(clock.opacity(of: "b", at: 3 + CorralMotion.exit.duration) == 1)
+}

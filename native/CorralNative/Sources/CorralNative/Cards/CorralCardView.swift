@@ -541,3 +541,39 @@ private extension Dictionary where Key == String, Value == String {
         set { self[key] = newValue }
     }
 }
+
+/// The card's crossfade between states (`motion.swap`, docs/07 §7.2): the live card fades in
+/// while the state before fades out over it, blurring up to 2 pt at the midpoint. The live card
+/// keeps its identity, so what's typed in it survives. Frames run only while a crossfade does.
+struct CorralCardSwap<Live: View>: View {
+    let ghost: AnyView?
+    let since: TimeInterval
+    let reduceMotion: Bool
+    let live: Live
+
+    init(ghost: AnyView?, since: TimeInterval, reduceMotion: Bool, @ViewBuilder live: () -> Live) {
+        self.ghost = ghost
+        self.since = since
+        self.reduceMotion = reduceMotion
+        self.live = live()
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: ghost == nil)) { context in
+            let phase = ghost == nil
+                ? 1
+                : CorralCardMotion.swapPhase(at: context.date.timeIntervalSinceReferenceDate - since)
+            live
+                .opacity(phase)
+                .overlay(alignment: .top) {
+                    if let ghost, phase < 1 {
+                        ghost
+                            .opacity(1 - phase)
+                            .blur(radius: CorralCardMotion.swapBlur(at: phase, reduceMotion: reduceMotion))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+    }
+}
