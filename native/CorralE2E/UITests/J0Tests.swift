@@ -31,10 +31,13 @@ final class J0Tests: XCTestCase {
         grok.click()
         let keyField = app.secureTextFields.firstMatch
         XCTAssertTrue(keyField.waitForExistence(timeout: 10), "Grok's key field shows")
+        // The key's card opens below the list, past the fold on a runner's screen.
+        reveal(keyField, in: app)
         keyField.click()
         keyField.typeText(Self.key)
         let connect = app.buttons["Connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        reveal(connect, in: app)
         connect.click()
 
         // Grok drops into the corral.
