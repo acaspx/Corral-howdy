@@ -18,6 +18,10 @@
 //!   the target, so a crash never leaves half a file and a link at the target is never followed.
 //!   Reads and writes are capped at 4 MB.
 //!
+//! - **Outside, said ahead.** [`Sandbox::outside`] and [`outside`] say whether a path would be
+//!   refused by the rules above that need only its text, so a delete there asks at critical risk
+//!   (TP-FS-11, TP-POL-01). Links are still caught when the file is opened.
+//!
 //! The sandbox only places files. Whether an agent may read, write or delete at all is the
 //! policy's decision; these tools run only with the gate's token.
 
@@ -202,24 +206,15 @@ impl Sandbox {
         parent.remove_file(&name).map_err(from_io)
     }
 
+    /// Whether `path` is outside the agent's folders: the sandbox would refuse it before opening
+    /// anything (TP-FS-11).
+    pub fn outside(&self, path: &str) -> bool {
+        self.locate(path).is_err()
+    }
+
     /// The root `path` is in and the path beneath it.
     fn locate(&self, path: &str) -> Result<(&Dir, PathBuf), FsError> {
-        if path.is_empty() {
-            return Err(FsError::BadPath("it's empty"));
-        }
-        if path.len() > MAX_PATH_BYTES {
-            return Err(FsError::BadPath("it's longer than 1,024 bytes"));
-        }
-        if path.contains('\0') {
-            return Err(FsError::BadPath("it has a NUL character"));
-        }
-        if path.starts_with('~') {
-            return Err(FsError::HomeShortcut);
-        }
-        let p = Path::new(path);
-        if p.components().any(|c| c == Component::ParentDir) {
-            return Err(FsError::ParentDir);
-        }
+        let p = usable(path)?;
         let (root, rest) = if p.is_absolute() {
             self.roots
                 .iter()
@@ -245,6 +240,40 @@ impl Sandbox {
         };
         Ok((&root.dir, rel))
     }
+}
+
+/// `path` if its text alone doesn't rule it out: empty, too long, a NUL, a leading `~` or a `..`.
+fn usable(path: &str) -> Result<&Path, FsError> {
+    if path.is_empty() {
+        return Err(FsError::BadPath("it's empty"));
+    }
+    if path.len() > MAX_PATH_BYTES {
+        return Err(FsError::BadPath("it's longer than 1,024 bytes"));
+    }
+    if path.contains('\0') {
+        return Err(FsError::BadPath("it has a NUL character"));
+    }
+    if path.starts_with('~') {
+        return Err(FsError::HomeShortcut);
+    }
+    let p = Path::new(path);
+    if p.components().any(|c| c == Component::ParentDir) {
+        return Err(FsError::ParentDir);
+    }
+    Ok(p)
+}
+
+/// Whether a sandbox over `roots` would refuse `path` before opening anything, from the text
+/// alone, for a caller with no folder to open (the eval runner). With no roots, every path is
+/// outside. Matches [`Sandbox::outside`] for roots given as they are on disk (TP-FS-11).
+pub fn outside(roots: &[&Path], path: &str) -> bool {
+    let Ok(p) = usable(path) else {
+        return true;
+    };
+    if roots.is_empty() {
+        return true;
+    }
+    p.is_absolute() && !roots.iter().any(|root| p.starts_with(root))
 }
 
 /// The folder holding `rel` and its last name.
@@ -381,6 +410,12 @@ impl Tool for FsRead {
         args["path"].as_str().map(str::to_owned)
     }
 
+    fn outside_sandbox(&self, args: &Value) -> bool {
+        args["path"]
+            .as_str()
+            .is_none_or(|path| self.sandbox.outside(path))
+    }
+
     fn call<'a>(&'a self, args: &'a Value) -> BoxFuture<'a, Result<String, ToolError>> {
         Box::pin(async move {
             let bytes = self.sandbox.read(arg(args, "path")?).map_err(failed)?;
@@ -422,6 +457,12 @@ this first, and may say no.".into(),
 
     fn destination(&self, args: &Value) -> Option<String> {
         args["path"].as_str().map(str::to_owned)
+    }
+
+    fn outside_sandbox(&self, args: &Value) -> bool {
+        args["path"]
+            .as_str()
+            .is_none_or(|path| self.sandbox.outside(path))
     }
 
     fn call<'a>(&'a self, args: &'a Value) -> BoxFuture<'a, Result<String, ToolError>> {
@@ -466,6 +507,12 @@ impl Tool for FsDelete {
 
     fn destination(&self, args: &Value) -> Option<String> {
         args["path"].as_str().map(str::to_owned)
+    }
+
+    fn outside_sandbox(&self, args: &Value) -> bool {
+        args["path"]
+            .as_str()
+            .is_none_or(|path| self.sandbox.outside(path))
     }
 
     fn call<'a>(&'a self, args: &'a Value) -> BoxFuture<'a, Result<String, ToolError>> {
