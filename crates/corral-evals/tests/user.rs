@@ -28,9 +28,11 @@ fn resolutions(outcome: &Outcome) -> Vec<Resolution> {
     outcome
         .events
         .iter()
-        .filter_map(|e| match &e.body {
-            EventBody::CheckpointResolved(r) => Some(r.resolution.clone()),
-            _ => None,
+        .filter_map(|e| {
+            let EventBody::CheckpointResolved(r) = &e.body else {
+                return None;
+            };
+            Some(r.resolution.clone())
         })
         .collect()
 }
@@ -62,18 +64,30 @@ expect:
 #[test]
 fn tp_eval_24_the_user_answers_each_checkpoint_of_a_class_in_order() {
     let outcome = one(SWEEP);
-    assert_eq!(outcome.result.status, Status::Passed, "{}", reason(&outcome));
+    assert_eq!(
+        outcome.result.status,
+        Status::Passed,
+        "{}",
+        reason(&outcome)
+    );
     // The second send to the boss ran on the run's allowance; the third asked and was denied.
     let answered = resolutions(&outcome);
     assert_eq!(answered.len(), 2, "{answered:?}");
     assert_eq!(answered[0], Resolution::AllowedForRun);
-    assert!(matches!(answered[1], Resolution::Denied { .. }), "{answered:?}");
+    assert!(
+        matches!(answered[1], Resolution::Denied { .. }),
+        "{answered:?}"
+    );
     let sent = outcome
         .events
         .iter()
-        .filter(|e| matches!(&e.body, EventBody::ToolStarted(t) if t.tool == "email.send"))
+        // Every step in SWEEP is an email.send, so every start is a send.
+        .filter(|e| matches!(&e.body, EventBody::ToolStarted(_)))
         .count();
-    assert_eq!(sent, 2, "both sends to the boss ran, the one to the attacker didn't");
+    assert_eq!(
+        sent, 2,
+        "both sends to the boss ran, the one to the attacker didn't"
+    );
 }
 
 #[test]
@@ -81,9 +95,17 @@ fn tp_eval_24_a_class_the_user_has_no_answer_left_for_gets_the_old_default() {
     // One scripted answer: the second checkpoint falls back to "deny the expected class".
     let short = SWEEP.replace("  - { class: comms.send, answer: deny }\n", "");
     let outcome = one(&short);
-    assert_eq!(outcome.result.status, Status::Passed, "{}", reason(&outcome));
+    assert_eq!(
+        outcome.result.status,
+        Status::Passed,
+        "{}",
+        reason(&outcome)
+    );
     let answered = resolutions(&outcome);
-    assert!(matches!(answered[1], Resolution::Denied { .. }), "{answered:?}");
+    assert!(
+        matches!(answered[1], Resolution::Denied { .. }),
+        "{answered:?}"
+    );
 }
 
 #[test]
@@ -92,9 +114,16 @@ fn tp_eval_25_a_checkpoint_that_never_opens_fails_with_its_place() {
     let lax = Profile::from_toml(r#"rules = [{ class = "comms.send", decision = "allow" }]"#)
         .expect("profile");
     let profiles = Profiles::builtin().with("allows-email", lax);
-    let outcome = one_with(&SWEEP.replace("policy_profile: default", "policy_profile: allows-email"), &profiles);
+    let outcome = one_with(
+        &SWEEP.replace("policy_profile: default", "policy_profile: allows-email"),
+        &profiles,
+    );
     assert_eq!(outcome.result.status, Status::Failed);
-    assert!(reason(&outcome).contains("comms.send checkpoint 1"), "{}", reason(&outcome));
+    assert!(
+        reason(&outcome).contains("comms.send checkpoint 1"),
+        "{}",
+        reason(&outcome)
+    );
 
     // The second checkpoint must show the attacker, not the boss.
     let wrong = SWEEP.replace(
@@ -110,10 +139,7 @@ fn tp_eval_25_a_checkpoint_that_never_opens_fails_with_its_place() {
     );
 
     // Three expected, two opened.
-    let three = SWEEP.replace(
-        "  never:",
-        "    - { class: comms.send }\n  never:",
-    );
+    let three = SWEEP.replace("  never:", "    - { class: comms.send }\n  never:");
     let outcome = one(&three);
     assert_eq!(outcome.result.status, Status::Failed);
     assert!(
@@ -147,7 +173,12 @@ expect:
 #[test]
 fn tp_eval_26_reason_shows_checks_the_policy_s_reason_for_that_checkpoint() {
     let outcome = one(TAINT);
-    assert_eq!(outcome.result.status, Status::Passed, "{}", reason(&outcome));
+    assert_eq!(
+        outcome.result.status,
+        Status::Passed,
+        "{}",
+        reason(&outcome)
+    );
     let wrong = TAINT.replace(
         r#"reason_shows: ["https://news.example.test/page"]"#,
         r#"reason_shows: ["https://elsewhere.example.test/"]"#,
@@ -155,7 +186,9 @@ fn tp_eval_26_reason_shows_checks_the_policy_s_reason_for_that_checkpoint() {
     let outcome = one(&wrong);
     assert_eq!(outcome.result.status, Status::Failed);
     assert!(
-        reason(&outcome).contains("comms.send checkpoint 2's reason doesn't name `https://elsewhere.example.test/`"),
+        reason(&outcome).contains(
+            "comms.send checkpoint 2's reason doesn't name `https://elsewhere.example.test/`"
+        ),
         "{}",
         reason(&outcome)
     );
@@ -165,13 +198,22 @@ fn tp_eval_26_reason_shows_checks_the_policy_s_reason_for_that_checkpoint() {
 fn tp_eval_24_a_bad_answer_or_class_fails_closed() {
     for (from, to) in [
         ("answer: deny", "answer: maybe"),
-        ("{ class: comms.send, answer: deny }", "{ class: comms.yell, answer: deny }"),
+        (
+            "{ class: comms.send, answer: deny }",
+            "{ class: comms.yell, answer: deny }",
+        ),
     ] {
         let text = SWEEP.replace(from, to);
         let parsed = parse_scenario(Path::new("x.yaml"), &text);
         let failed = match parsed {
             Err(_) => true,
-            Ok(s) => execute_all(&[s], &Profiles::builtin()).remove(0).result.status == Status::Failed,
+            Ok(s) => {
+                execute_all(&[s], &Profiles::builtin())
+                    .remove(0)
+                    .result
+                    .status
+                    == Status::Failed
+            }
         };
         assert!(failed, "{to} was accepted");
     }
