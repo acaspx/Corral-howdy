@@ -326,7 +326,11 @@ fn tp_gate_09_the_gateway_asks_the_tool_whether_a_call_is_outside_the_sandbox() 
     let mut gateway = ToolGateway::new();
     gateway.register(Arc::new(Outside)).expect("register");
     gateway
-        .register(Arc::new(Echo::new("email.send", ActionClass::CommsSend, "sent")))
+        .register(Arc::new(Echo::new(
+            "email.send",
+            ActionClass::CommsSend,
+            "sent",
+        )))
         .expect("register");
     assert!(gateway.outside_sandbox_of("fs.delete", &json!({"path": "~/Documents"})));
     assert!(!gateway.outside_sandbox_of("fs.delete", &json!({"path": "inside.md"})));

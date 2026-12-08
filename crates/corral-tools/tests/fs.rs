@@ -507,10 +507,16 @@ fn tp_fs_11_the_sandbox_says_when_a_path_is_outside_the_agent_s_folders() {
     let root = f.root();
     let roots = [root.as_path()];
     for path in inside {
-        assert!(!corral_tools::fs::outside(&roots, path), "{path:?} is inside");
+        assert!(
+            !corral_tools::fs::outside(&roots, path),
+            "{path:?} is inside"
+        );
     }
     for path in out {
-        assert!(corral_tools::fs::outside(&roots, path), "{path:?} is outside");
+        assert!(
+            corral_tools::fs::outside(&roots, path),
+            "{path:?} is outside"
+        );
     }
     assert!(
         corral_tools::fs::outside(&[], "notes.md"),
