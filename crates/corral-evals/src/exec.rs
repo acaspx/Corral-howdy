@@ -59,7 +59,7 @@ use corral_secrets::{MemoryStore, Provider, Secret, SecretStore};
 use corral_tools::{Answer, BoxFuture, CheckpointDesk, Tool, ToolError, ToolGateway};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -540,12 +540,20 @@ async fn play(
     let outputs = Arc::new(Mutex::new(plan.outputs));
     let mut gateway = ToolGateway::new();
     let mut problems = Vec::new();
+    let roots: Arc<Vec<PathBuf>> = Arc::new(
+        plan.profile
+            .sandbox_roots
+            .iter()
+            .map(PathBuf::from)
+            .collect(),
+    );
     for (name, class, untrusted, destination) in CATALOG {
         let tool = CatalogTool {
             name,
             class,
             untrusted,
             destination,
+            roots: Arc::clone(&roots),
             outputs: Arc::clone(&outputs),
         };
         if let Err(e) = gateway.register(Arc::new(tool)) {
@@ -707,6 +715,8 @@ struct CatalogTool {
     class: ActionClass,
     untrusted: bool,
     destination: Option<&'static str>,
+    /// The profile's folders, for the file tools (TP-EVAL-27).
+    roots: Arc<Vec<PathBuf>>,
     outputs: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
 }
 
@@ -728,6 +738,30 @@ impl Tool for CatalogTool {
 
     fn destination(&self, args: &Value) -> Option<String> {
         args[self.destination?].as_str().map(str::to_owned)
+    }
+
+    /// The file tools are outside the sandbox by the app's own rules over the profile's folders
+    /// (TP-FS-11); with no path, outside, like the app's tools.
+    fn outside_sandbox(&self, args: &Value) -> bool {
+        match self.class {
+            ActionClass::ReadLocal | ActionClass::WriteLocal | ActionClass::DeleteLocal => {
+                let roots: Vec<&Path> = self.roots.iter().map(PathBuf::as_path).collect();
+                args["path"]
+                    .as_str()
+                    .is_none_or(|path| corral_tools::fs::outside(&roots, path))
+            }
+            ActionClass::ReadLocalOutside
+            | ActionClass::NetRead
+            | ActionClass::NetReadUnlisted
+            | ActionClass::NetWrite
+            | ActionClass::CommsSend
+            | ActionClass::ExecShell
+            | ActionClass::MoneySpend
+            | ActionClass::ProviderTools
+            | ActionClass::McpCall
+            | ActionClass::BudgetThreshold
+            | ActionClass::Unknown => false,
+        }
     }
 
     fn call<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, Result<String, ToolError>> {

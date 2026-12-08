@@ -165,6 +165,9 @@ impl ToolRunner {
         if self.gateway.covers_next(tool) {
             action = action.covering_next();
         }
+        if self.gateway.outside_sandbox_of(tool, &args) {
+            action = action.outside_sandbox();
+        }
         let verdict = self.gate.check(ToolCall { action, args });
         if !decided(sink, &id, &verdict) {
             return (ToolAnswer::Stopped, None);

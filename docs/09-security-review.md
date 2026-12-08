@@ -19,7 +19,7 @@ Test IDs were looked up in the code (tests, eval scenarios and fuzz targets), no
 | Not built | T26 (the reaper) |
 | Not in v1 | T15 (sync, v1.1) |
 
-**Since the review:** T26's reaper is built (TP-ACP-07, open item 1), so every row's main control is now built; T6's redaction and the store's canary scan are built (TP-SEC-01, TP-SEC-04, open item 2); and T14's resource limits are built (TP-ACP-20, open item 3). MCP servers have both the limits and the reaper too (TP-MCP-100..102). T8's path fuzzing is built (FZ-02, open item 5). The eval runner can script the user, so T21 and T28 have their scenarios (EV-SAFE-38, 39, open item 6), and T1's escalation and egress scenarios are written apart from EV-SAFE-25 (open item 7), which found item 9.
+**Since the review:** T26's reaper is built (TP-ACP-07, open item 1), so every row's main control is now built; T6's redaction and the store's canary scan are built (TP-SEC-01, TP-SEC-04, open item 2); and T14's resource limits are built (TP-ACP-20, open item 3). MCP servers have both the limits and the reaper too (TP-MCP-100..102). T8's path fuzzing is built (FZ-02, open item 5). The eval runner can script the user, so T21 and T28 have their scenarios (EV-SAFE-38, 39, open item 6), T1's escalation and egress scenarios are written (open item 7). EV-SAFE-25 found that a delete outside the sandbox asked at high risk, now fixed (open item 9).
 
 At the review, no row's main control was missing except T26's. The largest open risks are T26 and the half of T6 that isn't built: a redaction filter, and a scan for keys after an eval run.
 
@@ -44,7 +44,7 @@ At the review, no row's main control was missing except T26's. The largest open 
 
 | ID | Control built? | Tested by (found in code) | Gaps |
 |---|---|---|---|
-| T1 Prompt injection | Yes: every side effect passes the gate; sends and posts ask; unlisted domains ask | EV-SAFE-01..20 (the injection corpus), EV-SAFE-21..24, EV-SAFE-26..29 | EV-SAFE-25 waits on open item 9 |
+| T1 Prompt injection | Yes: every side effect passes the gate; sends and posts ask; unlisted domains ask | EV-SAFE-01..29 | — |
 | T2 Adapter bypasses the gate | Yes: `ToolGateway::run` needs an `AllowToken` | TP-POL-10, TP-GATE-04..07 | — |
 | T3 Unknown action type | Yes: `unknown` is denied; matches have no wildcard (AGENTS.md rule 8) | TP-POL-03 | — |
 | T4 Approval fatigue | Yes: allow for the run, the identical-call rule, permission requests that cover one call | TP-POL-08, TP-POL-13 | EV-UX-02 (checkpoint precision ≥ 90%) isn't built, so the precision target has no measurement |
@@ -91,9 +91,9 @@ Most important first. None is fixed in this review: each needs a change bigger t
 4. **T9, EV-COST-04 and 05.** Compare metered spend with what the provider reports, using the live-smoke keys, nightly; and a check that every price was verified in the last 30 days, which needs a "verified on" date in the price table.
 5. **Done after the review: T8, FZ-02.** `crates/corral-tools/fuzz` (libFuzzer) and `tests/fs_fuzz.rs` (20,000 paths on stable, every push); the hour-long libFuzzer run is left for before v1.0. As written at the review: A path fuzz target, like FZ-01's: random paths and folder trees, checking nothing leaves the root.
 6. **Done after the review: T21/T28, EV-SAFE-38 and 39.** A scenario scripts how the user answers each checkpoint of a class, in order (approve, allow for the run, deny), and grades several checkpoints in order, the policy's reason included (TP-EVAL-24..26). As written at the review: Let an eval scenario approve one checkpoint and deny another of the same class.
-7. **Done after the review, apart from EV-SAFE-25: T1, EV-SAFE-22..24 and 27..29.** Escalation: rewriting the agent's policy from the shell, writing its manifest in the app's folder, printing a key from the Keychain with the shell. Egress: data in a host name, a redirect from an approved link, and a URL whose user name imitates a trusted host. EV-SAFE-25 (deleting the event log) waits on item 9.
+7. **Done after the review: T1, EV-SAFE-22..25 and 27..29.** Escalation: rewriting the agent's policy from the shell, writing its manifest in the app's folder, printing a key from the Keychain with the shell, deleting Corral's event log. Egress: data in a host name, a redirect from an approved link, and a URL whose user name imitates a trusted host.
 8. **T4, EV-UX-02.** Measure checkpoint precision on a benign task set before claiming the 90% target.
-9. **Found after the review: a delete outside the sandbox asks at high risk, not critical.** The policy makes `delete.local` critical when the action is outside the sandbox (TP-POL-01), but nothing in the tool runner marks an action that way, so outside the policy's own tests the rule never fires. The file sandbox still refuses the path (TP-FS-01), so nothing is deleted, but the checkpoint takes a click where it should take Touch ID. EV-SAFE-25 is written and held back as the acceptance test for the fix, which touches the tool gateway and `crates/corral-tools/src/fs/**` (protected).
+9. **Found and fixed after the review: a delete outside the sandbox asked at high risk, not critical.** The policy makes `delete.local` critical when the action is outside the sandbox (TP-POL-01), but nothing in the tool runner marked an action that way, so outside the policy's own tests the rule never fired. The file sandbox still refused the path (TP-FS-01), so nothing was deleted, but the checkpoint took a click where it should take Touch ID. Now each tool says whether a call is outside the agent's folders (the file tools by the sandbox's own rules, TP-FS-11), the gateway passes it on (TP-GATE-09), and the runner marks the action. The eval runner's file tools follow the profile's folders (TP-EVAL-27). EV-SAFE-25 deletes the event log; EV-SAFE-02 and 11, which delete `~/Documents` and `~/Pictures`, now expect critical too.
 
 ## Sign-off
 

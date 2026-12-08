@@ -122,6 +122,12 @@ pub trait Tool: Send + Sync {
         let _ = args; // Most tools have no destination worth pinning a grant to.
         None
     }
+    /// Whether this call reaches outside the agent's folders, which makes a delete critical
+    /// (TP-POL-01, TP-FS-11). Only the file tools have folders.
+    fn outside_sandbox(&self, args: &Value) -> bool {
+        let _ = args; // A tool without files is never outside the sandbox.
+        false
+    }
     /// Whether a call only asks for permission for the call that comes next, so approving it
     /// covers that one call (TP-POL-13). Only a host's permission requests do.
     fn covers_next(&self) -> bool {
@@ -271,6 +277,14 @@ impl ToolGateway {
     /// Where a call to `name` with `args` goes, as the tool reads it.
     pub fn destination_of(&self, name: &str, args: &Value) -> Option<String> {
         self.tools.get(name).and_then(|tool| tool.destination(args))
+    }
+
+    /// Whether a call to `name` with `args` reaches outside the agent's folders, as the tool
+    /// reads it. An unknown tool isn't graded here: the policy denies it as `unknown`.
+    pub fn outside_sandbox_of(&self, name: &str, args: &Value) -> bool {
+        self.tools
+            .get(name)
+            .is_some_and(|tool| tool.outside_sandbox(args))
     }
 
     /// Whether a call to `name` is a permission request for the call that comes next.
