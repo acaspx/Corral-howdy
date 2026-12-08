@@ -11,7 +11,6 @@ use super::AcpError;
 use super::host::{AcpHost, Gated, Refusing};
 use super::pin::sha256_file;
 use super::process::{AgentCommand, AgentProcess, scrubbed_env};
-use super::reaper::Reaper;
 use super::session::{AcpSession, AcpUpdate, StopReason, TurnUsage};
 use super::terminal::Terminals;
 use crate::agent::ToolSetup;
@@ -23,6 +22,7 @@ use corral_core::event::{
 use corral_core::supervisor::{CancelToken, EventSink, RunDriver, RunFuture, RunRequest};
 use corral_secrets::{Provider, SecretStore};
 use corral_tools::ToolRunner;
+use corral_tools::child::Reaper;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;

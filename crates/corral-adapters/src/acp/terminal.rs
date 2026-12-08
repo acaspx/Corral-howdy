@@ -8,9 +8,8 @@
 //! command that was approved. The folder check is a bound on where it starts, not a sandbox: an
 //! approved command can do anything the user can, which is why every one asks (T32).
 
-use super::limits::{Limits, find, limited};
-use super::process::signal_group;
 use corral_core::domain::ActionClass;
+use corral_tools::child::{Limits, find, limited, signal_group};
 use corral_tools::{BoxFuture, Tool, ToolError};
 use serde_json::{Value, json};
 use std::collections::HashMap;

@@ -1,7 +1,7 @@
-//! The reaper (security model T26, TP-ACP-07; security review 2026-12-03). macOS has no
-//! parent-death signal, so a CLI agent whose host is force-quit or crashes would keep running,
-//! with everything it started, outside the gate. Each agent therefore starts with a reaper: a
-//! small process in its own process group whose stdin is a pipe from Corral.
+//! The reaper (security model T26, TP-ACP-07, TP-MCP-101; security review 2026-12-03). macOS has
+//! no parent-death signal, so a CLI agent or MCP server whose host is force-quit or crashes would
+//! keep running, with everything it started, outside the gate. Each therefore starts with a
+//! reaper: a small process in its own process group whose stdin is a pipe from Corral.
 //!
 //! - Corral stops the agent itself (Stop, a finished run, a dropped one): it kills the agent's
 //!   group, then writes `done` to the reaper, which leaves without signalling anything.
@@ -11,8 +11,7 @@
 //! The app is its own reaper: `main` hands `corral --reap <group>` to [`reap_if_asked`] before
 //! starting anything else, so there's no second program to ship or sign.
 
-use super::AcpError;
-use super::process::signal_group;
+use super::signal_group;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -44,18 +43,18 @@ impl Reaper {
     ///
     /// # Errors
     /// The executable's path can't be found.
-    pub fn this_executable() -> Result<Self, AcpError> {
+    pub fn this_executable() -> Result<Self, String> {
         let program = std::env::current_exe()
-            .map_err(|e| AcpError::Io(format!("couldn't find Corral's own program: {e}")))?;
+            .map_err(|e| format!("couldn't find Corral's own program: {e}"))?;
         Ok(Self::new(program, Vec::new()))
     }
 
     /// Starts watching process group `group`, in a process group of its own so nothing aimed at
     /// Corral's group or the agent's reaches it. The returned stdin is the pipe it watches.
-    pub(crate) fn watch(
+    pub fn watch(
         &self,
         group: u32,
-    ) -> Result<(std::process::Child, std::process::ChildStdin), AcpError> {
+    ) -> Result<(std::process::Child, std::process::ChildStdin), String> {
         use std::os::unix::process::CommandExt;
         let mut child = std::process::Command::new(&self.program)
             .args(&self.args)
@@ -67,13 +66,13 @@ impl Reaper {
             .process_group(0)
             .spawn()
             .map_err(|e| {
-                AcpError::Io(format!(
-                    "couldn't start the agent's reaper ({}): {e}",
+                format!(
+                    "couldn't start its reaper ({}): {e}",
                     self.program.display()
-                ))
+                )
             })?;
         let Some(stdin) = child.stdin.take() else {
-            return Err(AcpError::Io("the agent's reaper has no pipe".into()));
+            return Err("its reaper has no pipe".into());
         };
         Ok((child, stdin))
     }
@@ -81,15 +80,15 @@ impl Reaper {
 
 /// Tells a reaper Corral has stopped its agent, then lets it go. Its exit is collected on a
 /// thread of its own, so nothing waits on it.
-pub(crate) fn dismiss(mut child: std::process::Child, mut stdin: std::process::ChildStdin) {
+pub fn dismiss(mut child: std::process::Child, mut stdin: std::process::ChildStdin) {
     use std::io::Write;
     if let Err(e) = writeln!(stdin, "{DONE}") {
-        eprintln!("corral: couldn't dismiss an agent's reaper: {e}");
+        eprintln!("corral: couldn't dismiss a reaper: {e}");
     }
     drop(stdin);
     std::thread::spawn(move || {
         if let Err(e) = child.wait() {
-            eprintln!("corral: couldn't collect an agent's reaper: {e}");
+            eprintln!("corral: couldn't collect a reaper: {e}");
         }
     });
 }

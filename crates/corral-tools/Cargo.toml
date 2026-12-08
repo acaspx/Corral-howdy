@@ -36,7 +36,18 @@ cap-std = "4"
 # Names are compared case- and normalization-insensitively, as APFS does (TP-FS-06..07).
 unicode-normalization = "0.1"
 
+[features]
+# The reaper as a program, for this crate's tests (TP-MCP-101). Never built into the app.
+test-support = []
+
+[[bin]]
+name = "corral-tools-reaper"
+path = "src/bin/corral-tools-reaper.rs"
+required-features = ["test-support"]
+test = false
+
 [dev-dependencies]
+corral-tools = { path = ".", features = ["test-support"] }
 tokio = { version = "1", features = ["rt", "macros", "io-util", "time", "test-util"] }
 
 [lints]

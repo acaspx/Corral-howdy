@@ -3,9 +3,11 @@
 //! path, and only while its SHA-256 is the one recorded. It runs in its own process group with a
 //! scrubbed environment: [`PASSED_ON`] from Corral's, then the secrets named for that server
 //! (read from the Keychain by the caller, at launch). Stopping it signals the whole group, and
-//! dropping an [`McpProcess`] kills it.
+//! dropping an [`McpProcess`] kills it. Like a CLI agent, it runs under [`Limits::AGENT`], and
+//! with a [`Reaper`] it's taken down if Corral dies (TP-MCP-100..102).
 
 use super::McpError;
+use crate::child::{self, Limits, Reaper, limited, signal_group};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::io::Read;
@@ -95,15 +97,27 @@ pub struct McpProcess {
     child: Child,
     group: Option<u32>,
     stderr: Arc<Mutex<Vec<u8>>>,
+    /// The reaper watching the group, and the pipe it watches.
+    reaper: Option<(std::process::Child, std::process::ChildStdin)>,
 }
 
 impl McpProcess {
     /// Starts `command` with [`scrubbed_env`] of `parent`, if its program is named by absolute
-    /// path and still has the recorded SHA-256. Returns the process and its stdout and stdin,
-    /// for [`super::McpClient::connect`].
+    /// path and still has the recorded SHA-256, under [`Limits::AGENT`] and with no reaper.
+    /// Returns the process and its stdout and stdin, for [`super::McpClient::connect`].
     pub fn spawn(
         command: &McpCommand,
         parent: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<(Self, ChildStdout, ChildStdin), McpError> {
+        Self::spawn_with(command, parent, None)
+    }
+
+    /// As [`McpProcess::spawn`], with `reaper` watching the server's group, so it's taken down
+    /// if Corral dies. If the reaper can't start, the server is stopped and doesn't run.
+    pub fn spawn_with(
+        command: &McpCommand,
+        parent: impl IntoIterator<Item = (String, String)>,
+        reaper: Option<&Reaper>,
     ) -> Result<(Self, ChildStdout, ChildStdin), McpError> {
         let shown = command.program.display().to_string();
         if !command.program.is_absolute() {
@@ -114,8 +128,10 @@ impl McpProcess {
         if !found.eq_ignore_ascii_case(&command.sha256) {
             return Err(McpError::Changed(shown));
         }
-        let mut child = Command::new(&command.program)
-            .args(&command.args)
+        // The checked program, under the same limits as a CLI agent (TP-MCP-100).
+        let (program, args) = limited(&command.program, &command.args, &Limits::AGENT);
+        let mut child = Command::new(program)
+            .args(args)
             .current_dir(&command.cwd)
             .env_clear()
             .envs(scrubbed_env(command, parent))
@@ -127,7 +143,28 @@ impl McpProcess {
             .spawn()
             .map_err(|e| McpError::Launch(format!("couldn't start {shown}: {e}")))?;
         let group = child.id();
+        let watcher = match (reaper, group) {
+            (None, _) => None,
+            (Some(reaper), Some(group)) => match reaper.watch(group) {
+                Ok(watching) => Some(watching),
+                Err(e) => {
+                    signal_group(group, "KILL");
+                    return Err(McpError::Launch(format!("{shown} didn't start: {e}")));
+                }
+            },
+            (Some(_), None) => {
+                return Err(McpError::Launch(format!(
+                    "{shown} ended before its reaper could watch it"
+                )));
+            }
+        };
         let (Some(stdout), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
+            if let Some(group) = group {
+                signal_group(group, "KILL");
+            }
+            if let Some((watching, pipe)) = watcher {
+                child::dismiss(watching, pipe);
+            }
             return Err(McpError::Launch("the server's pipes weren't set up".into()));
         };
         let stderr = Arc::new(Mutex::new(Vec::new()));
@@ -139,16 +176,24 @@ impl McpProcess {
                 child,
                 group,
                 stderr,
+                reaper: watcher,
             },
             stdout,
             stdin,
         ))
     }
 
-    /// The end of the server's stderr, at most [`STDERR_KEPT`] bytes. Untrusted text.
+    /// The reaper's process ID, while one watches the server.
+    pub fn reaper_id(&self) -> Option<u32> {
+        self.reaper.as_ref().map(|(child, _)| child.id())
+    }
+
+    /// The end of the server's stderr, at most [`STDERR_KEPT`] bytes, with anything key-shaped
+    /// redacted. Untrusted text.
     pub fn stderr_tail(&self) -> String {
         match self.stderr.lock() {
-            Ok(kept) => String::from_utf8_lossy(&kept).into_owned(),
+            // Anything key-shaped is redacted (T6, TP-SEC-04).
+            Ok(kept) => corral_core::redact::redact(&String::from_utf8_lossy(&kept)).into_owned(),
             Err(_) => String::new(),
         }
     }
@@ -169,6 +214,14 @@ impl McpProcess {
         }
         self.signal("KILL");
         self.group = None;
+        self.dismiss_reaper();
+    }
+
+    /// The group is down: the reaper can go.
+    fn dismiss_reaper(&mut self) {
+        if let Some((watching, pipe)) = self.reaper.take() {
+            child::dismiss(watching, pipe);
+        }
     }
 
     fn signal(&self, signal: &str) {
@@ -182,19 +235,7 @@ impl Drop for McpProcess {
     fn drop(&mut self) {
         // A run whose future was dropped must not leave a server running.
         self.signal("KILL");
-    }
-}
-
-/// Sends `signal` to process group `group` with `kill -s SIG -- -PGID`. An empty group makes
-/// `kill` fail, which is the outcome wanted, so only failing to run it is reported.
-fn signal_group(group: u32, signal: &str) {
-    if let Err(e) = std::process::Command::new("/bin/kill")
-        .args(["-s", signal, "--", &format!("-{group}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-    {
-        eprintln!("corral: couldn't signal an MCP server's process group: {e}");
+        self.dismiss_reaper();
     }
 }
 
