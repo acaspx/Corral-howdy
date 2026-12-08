@@ -1,8 +1,9 @@
 // CorralTraceController.swift
 // The trace tree's window (docs/07 §8.3): its own borderless panel at the corral's level, rising
-// from the corral's top (or above the open prompt bar). Shown only while something runs; never
-// animated. A task card opens its run in the trace viewer (Rust finds the run); a subtask stack
-// fans out (TP-TRACE-05). The panel never takes focus, and clicks between its cards reach what's
+// from the corral's top (or above the open prompt bar). Shown only while something runs or a
+// finished column is still folding; the window itself never animates, its columns do (docs/07
+// §7.2). A task card opens its run in the trace viewer (Rust finds the run); a subtask stack fans
+// out (TP-TRACE-05). The panel never takes focus, and clicks between its cards reach what's
 // underneath.
 
 import AppKit
@@ -34,6 +35,8 @@ public final class CorralTraceController {
 
     /// The last tree shown, to redraw it when a stack fans out.
     private var shown: (trace: CorralTrace, rankedIDs: [String], barFrame: CGRect?)?
+    /// Redraws once the moment in progress ends, so a folded column leaves and the timeline stops.
+    private var settleTimer: Timer?
 
     /// `onIntent`: a task card's click, for Rust.
     public init(corralPanel: CorralPanel, onIntent: @escaping (CorralIntent) -> Void) {
@@ -50,14 +53,41 @@ public final class CorralTraceController {
 
     private func fan(_ id: String) {
         model.fanned = CorralTraceLayout.toggled(model.fanned, id)
-        if let shown { update(trace: shown.trace, rankedIDs: shown.rankedIDs, barFrame: shown.barFrame) }
+        render(at: Self.now)
     }
 
     /// Shows `trace` over the corral's drops (`rankedIDs`, in the corral's order). `barFrame`: the
     /// open prompt bar's window, which the tree then sits above.
     public func update(trace: CorralTrace, rankedIDs: [String], barFrame: CGRect?) {
+        let now = Self.now
         shown = (trace, rankedIDs, barFrame)
+        model.clock.update(trace.columns, at: now)
+        render(at: now)
+    }
+
+    /// The card for drop `id` opened (or, with `nil`, closed): the other columns fade to 28%
+    /// meanwhile (docs/07 §7.2).
+    public func focus(_ id: String?) {
+        let now = Self.now
+        model.clock.focus(id, at: now)
+        model.moving = model.clock.moving(at: now, reduceMotion: model.reduceMotion)
+        scheduleSettle(after: now)
+    }
+
+    /// The clock the trace's motion runs on: the one SwiftUI's timeline gives its frames.
+    private static var now: TimeInterval { Date().timeIntervalSinceReferenceDate }
+
+    private func render(at now: TimeInterval) {
+        guard let shown else { return }
+        let barFrame = shown.barFrame
+        let rankedIDs = shown.rankedIDs
+        model.reduceMotion = CorralCardController.reduceMotion
+        model.clock.settle(at: now, reduceMotion: model.reduceMotion)
+        // Columns that ended keep their place while they fold.
+        let trace = CorralTrace(columns: model.clock.displayed(shown.trace.columns), more: shown.trace.more)
         model.fanned = CorralTraceLayout.kept(model.fanned, columns: trace.columns.map(\.id))
+        model.moving = model.clock.moving(at: now, reduceMotion: model.reduceMotion)
+        scheduleSettle(after: now)
         guard CorralTraceLayout.shows(trace) else {
             panel.orderOut(nil)
             return
@@ -86,8 +116,23 @@ public final class CorralTraceController {
         }
     }
 
+    /// Redraws when the last moment in progress ends.
+    private func scheduleSettle(after now: TimeInterval) {
+        settleTimer?.invalidate()
+        settleTimer = nil
+        guard let end = model.clock.settles(reduceMotion: model.reduceMotion), end > now else { return }
+        settleTimer = Timer.scheduledTimer(withTimeInterval: end - now + 0.001, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.render(at: Self.now)
+            }
+        }
+    }
+
     /// Hides the tree (the app is quitting).
     public func stop() {
+        settleTimer?.invalidate()
+        settleTimer = nil
         panel.orderOut(nil)
     }
 }

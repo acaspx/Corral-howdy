@@ -167,6 +167,10 @@ enum CorralBridge {
         cards?.onDismiss = {
             MainActor.assumeIsolated { CorralBridge.applyLevel() }
         }
+        cards?.onShown = { id in
+            // The other trace columns fade to 28% while a card is open (docs/07 §7.2).
+            MainActor.assumeIsolated { CorralBridge.trace?.focus(id) }
+        }
         bar?.onShown = { _ in
             MainActor.assumeIsolated {
                 CorralBridge.applyLevel()

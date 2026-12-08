@@ -574,6 +574,11 @@ Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None
 - **TP-MOTION-04** The prompt bar, selection rings, ticking numbers and the approval box have no transitions
 - **TP-MOTION-05** A removed drop pinches off in place: its center never travels more than 2 pt while it shrinks
 - **TP-MOTION-06** The motion tokens are 07 §9's, in one place (`CorralMotion`): durations, the ease-out, the press, the rise, the spin, the pulse and the liquid spring; UI motion stays under 300 ms
+- **TP-MOTION-07** A task's trace column builds up from its drop: the wire draws upward, then the prompt pill, task card and subtask stack enter 50 ms apart, each rising 8 pt over `motion.enter` on the brand's ease-out (`CorralMotion.eased`, which ends exactly and never overshoots); under Reduce Motion the column fades in as one (`CorralTraceMotion`; `native/CorralNative/Tests/CorralNativeTests/CorralTraceMotionTests.swift`)
+- **TP-MOTION-08** A subtask advance: the finished card fades and lifts 6 pt (`motion.exit`) while the next rises from its peek on a spring with no bounce, settled within 300 ms; a fast run of steps restarts from the latest step and never queues; under Reduce Motion the text swaps in place
+- **TP-MOTION-09** Done, Send back and Recall-all fold the column into its drop: pill, card and stack drop 8 pt and fade 30 ms apart, top first, and the wire draws back last; under Reduce Motion the column fades out as one
+- **TP-MOTION-10** The trace clock: a new column, or a new task in one, builds up; a column that ends keeps its place while it folds, then leaves; one that comes back while folding builds up again; nothing moving means no frames (the timeline is paused); a repeated ID never traps
+- **TP-MOTION-11** While a card is open the other trace columns fade to 28% (over `motion.enter`, and back over `motion.exit`); the card crossfades between working, needs you, done and failed, and between drops, with the state before blurring to 2 pt at the midpoint (none under Reduce Motion); the live card keeps its identity, so what's typed in it stays
 - **TP-PLAY-01** The desktop playground builds in CI against the current `CorralNative` library
 - **TP-PLAY-02** The playground clamps `--agents` to 0–12 and puts the corral back at bottom center when displays change
 
