@@ -347,6 +347,9 @@ The shared suite is `crates/corral-adapters/tests/contract.rs`: one `adapter_con
 - **TP-MCP-97** A 401 refreshes once and tries again, never in a loop; a server that wants a sign-in and has no credentials says it needs one
 - **TP-MCP-98** In the settings (`apps/desktop/src/McpSignIn.test.tsx`), a remote server without a token shows whether it's signed in; Sign in sends the sign-in and says to finish in the browser while it waits; a refused one says why
 - **TP-MCP-99** A signed-in server offers Sign out; a server with a token offers neither
+- **TP-MCP-100** A local MCP server runs under the same resource limits as a CLI agent (`Limits::AGENT`, TP-ACP-20) (`crates/corral-tools/tests/mcp_guard.rs`)
+- **TP-MCP-101** A reaper watches each local server, and leaves when the server is stopped or dropped, so a force-quit or crashed Corral doesn't leave it running (the reaping itself: TP-ACP-07); its stderr is redacted (TP-SEC-04)
+- **TP-MCP-102** A server whose reaper can't start doesn't run; in the app, if Corral can't find its own program to act as the reaper, local servers don't start
 - **TP-MCP-70** Remote servers (`crates/corral-tools/tests/mcp_http.rs`) are saved beside local ones in the agent's list, names unique across both; an address is HTTPS, or plain HTTP only to this Mac, with no user, password or fragment; a token is a `keychain:<item>` reference, and a literal token is refused without being repeated
 - **TP-MCP-71** The handshake over streamable HTTP sends the token as a bearer token, keeps the session ID the server gives (visible ASCII, bounded) and sends it, with the protocol version, on every later message
 - **TP-MCP-72** An answer sent as an event stream is read; other messages in the stream change nothing

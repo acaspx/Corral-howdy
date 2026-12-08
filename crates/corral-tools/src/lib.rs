@@ -25,6 +25,7 @@
 //!   call goes through the gate as `mcp.call` (M5 item 6).
 
 mod checkpoint;
+pub mod child;
 pub mod fs;
 pub mod mcp;
 mod runner;

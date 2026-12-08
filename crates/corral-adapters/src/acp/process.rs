@@ -6,8 +6,7 @@
 //! With a [`Reaper`], the group is also taken down if Corral itself dies (TP-ACP-07).
 
 use super::AcpError;
-use super::limits::{Limits, find, limited};
-use super::reaper::{self, Reaper};
+use corral_tools::child::{self, Limits, Reaper, find, limited, signal_group};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -121,7 +120,7 @@ impl AgentProcess {
                 Ok(watching) => Some(watching),
                 Err(e) => {
                     signal_group(group, "KILL");
-                    return Err(e);
+                    return Err(AcpError::Io(format!("the agent didn't start: {e}")));
                 }
             },
             (Some(_), None) => {
@@ -135,7 +134,7 @@ impl AgentProcess {
                 signal_group(group, "KILL");
             }
             if let Some((watching, pipe)) = watcher {
-                reaper::dismiss(watching, pipe);
+                child::dismiss(watching, pipe);
             }
             return Err(AcpError::Io("the agent's pipes weren't set up".into()));
         };
@@ -191,7 +190,7 @@ impl AgentProcess {
     /// The group is down: the reaper can go.
     fn dismiss_reaper(&mut self) {
         if let Some((child, pipe)) = self.reaper.take() {
-            reaper::dismiss(child, pipe);
+            child::dismiss(child, pipe);
         }
     }
 
@@ -208,20 +207,6 @@ impl Drop for AgentProcess {
         // The leader hasn't been reaped, so its number still names this group.
         self.signal("KILL");
         self.dismiss_reaper();
-    }
-}
-
-/// Sends `signal` to process group `group`. `kill -s SIG -- -PGID` signals the whole group (macOS
-/// and Linux). An empty group makes `kill` fail, which is the outcome wanted, so only failing to
-/// run it is reported.
-pub(crate) fn signal_group(group: u32, signal: &str) {
-    if let Err(e) = std::process::Command::new("/bin/kill")
-        .args(["-s", signal, "--", &format!("-{group}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-    {
-        eprintln!("corral: couldn't signal a process group: {e}");
     }
 }
 

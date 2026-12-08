@@ -606,6 +606,7 @@ dependencies = [
  "cap-std",
  "corral-core",
  "corral-policy",
+ "corral-tools",
  "getrandom 0.4.3",
  "reqwest",
  "serde",
