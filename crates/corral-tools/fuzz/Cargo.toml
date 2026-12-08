@@ -1,0 +1,25 @@
+# FZ-02: the filesystem sandbox under libFuzzer (security review 2026-12-03, open item 5). Its
+# own workspace, so the main one never builds it; it needs nightly Rust and cargo-fuzz. See
+# README.md.
+[package]
+name = "corral-tools-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+corral-tools = { path = "..", features = ["test-support"] }
+
+[[bin]]
+name = "paths"
+path = "fuzz_targets/paths.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

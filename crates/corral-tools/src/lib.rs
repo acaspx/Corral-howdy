@@ -27,6 +27,8 @@
 mod checkpoint;
 pub mod child;
 pub mod fs;
+#[cfg(feature = "test-support")]
+pub mod fuzz;
 pub mod mcp;
 mod runner;
 
