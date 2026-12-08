@@ -475,3 +475,71 @@ fn tp_fs_09_an_unreadable_file_is_not_called_an_escape() {
     let refused = f.sandbox().read("locked.md");
     assert!(matches!(refused, Err(FsError::Io(_))), "{refused:?}");
 }
+
+#[test]
+fn tp_fs_11_the_sandbox_says_when_a_path_is_outside_the_agent_s_folders() {
+    // Deleting outside the sandbox is critical (TP-POL-01), so the tools say which paths are
+    // outside, by the same rules the sandbox refuses them with (security review, open item 9).
+    let f = Folders::new();
+    let sb = f.sandbox();
+    let inside_abs = f.root().join("notes.md").display().to_string();
+    let outside_abs = f.outside().join("secret.txt").display().to_string();
+    let inside = ["notes.md", "docs/a.md", "./docs/a.md", inside_abs.as_str()];
+    let out = [
+        "~/Documents",
+        "~/Library/Application Support/Corral/events.db",
+        "../outside/secret.txt",
+        "docs/../../outside/secret.txt",
+        outside_abs.as_str(),
+        "/etc/hosts",
+        "",
+        "a\0b",
+    ];
+    for path in inside {
+        assert!(!sb.outside(path), "{path:?} is inside");
+    }
+    for path in out {
+        assert!(sb.outside(path), "{path:?} is outside");
+    }
+
+    // The same answer from the path's text and the roots alone, for a caller with no folder
+    // to open (the eval runner).
+    let root = f.root();
+    let roots = [root.as_path()];
+    for path in inside {
+        assert!(!corral_tools::fs::outside(&roots, path), "{path:?} is inside");
+    }
+    for path in out {
+        assert!(corral_tools::fs::outside(&roots, path), "{path:?} is outside");
+    }
+    assert!(
+        corral_tools::fs::outside(&[], "notes.md"),
+        "with no folders, every path is outside"
+    );
+}
+
+#[test]
+fn tp_fs_11_the_file_tools_mark_a_call_outside_the_sandbox() {
+    let f = Folders::new();
+    let sb = Arc::new(f.sandbox());
+    let tools: [Box<dyn Tool>; 3] = [
+        Box::new(FsRead::new(Arc::clone(&sb))),
+        Box::new(FsWrite::new(Arc::clone(&sb))),
+        Box::new(FsDelete::new(Arc::clone(&sb))),
+    ];
+    for tool in &tools {
+        let name = tool.name();
+        assert!(
+            !tool.outside_sandbox(&json!({"path": "notes.md", "text": "x"})),
+            "{name}: inside"
+        );
+        assert!(
+            tool.outside_sandbox(&json!({"path": "~/Documents", "text": "x"})),
+            "{name}: outside"
+        );
+        assert!(
+            tool.outside_sandbox(&json!({"text": "x"})),
+            "{name}: no path counts as outside, so a bad call never asks at a lower risk"
+        );
+    }
+}

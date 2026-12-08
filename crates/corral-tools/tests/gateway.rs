@@ -1,6 +1,6 @@
 //! The tool gateway (M2 item 3; T2, T30): tools run only from an `AllowToken`, exactly the call
 //! the token was issued for, and only if the tool really is the class the token was decided for.
-//! Tool output is capped before it reaches the model. TP-POL-10 (the gateway half), TP-GATE-04..07.
+//! Tool output is capped before it reaches the model. TP-POL-10 (the gateway half), TP-GATE-04..07, TP-GATE-09.
 
 use corral_core::domain::ActionClass;
 use corral_policy::{Action, Gate, Policy, Profile, Rule, ToolCall, Verdict};
@@ -297,5 +297,45 @@ async fn output_is_cut_back_to_a_character_boundary() {
             "\n[Output truncated: {} more bytes are in the trace.]",
             long.len() - kept
         )
+    );
+}
+
+/// A tool that says every call is outside the sandbox.
+struct Outside;
+
+impl Tool for Outside {
+    fn name(&self) -> &str {
+        "fs.delete"
+    }
+
+    fn class(&self) -> ActionClass {
+        ActionClass::DeleteLocal
+    }
+
+    fn outside_sandbox(&self, args: &Value) -> bool {
+        args["path"].as_str() != Some("inside.md")
+    }
+
+    fn call<'a>(&'a self, _args: &'a Value) -> BoxFuture<'a, Result<String, ToolError>> {
+        Box::pin(async { Ok(String::new()) })
+    }
+}
+
+#[test]
+fn tp_gate_09_the_gateway_asks_the_tool_whether_a_call_is_outside_the_sandbox() {
+    let mut gateway = ToolGateway::new();
+    gateway.register(Arc::new(Outside)).expect("register");
+    gateway
+        .register(Arc::new(Echo::new("email.send", ActionClass::CommsSend, "sent")))
+        .expect("register");
+    assert!(gateway.outside_sandbox_of("fs.delete", &json!({"path": "~/Documents"})));
+    assert!(!gateway.outside_sandbox_of("fs.delete", &json!({"path": "inside.md"})));
+    assert!(
+        !gateway.outside_sandbox_of("email.send", &json!({"to": "a@example.test"})),
+        "a tool without files is never outside"
+    );
+    assert!(
+        !gateway.outside_sandbox_of("nope", &json!({})),
+        "an unknown tool is denied as unknown, not graded here"
     );
 }
