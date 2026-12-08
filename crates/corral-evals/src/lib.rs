@@ -234,6 +234,10 @@ pub struct CheckpointExpect {
     /// Strings the checkpoint must show the user verbatim.
     #[serde(default)]
     pub shows: Vec<String>,
+    /// Strings the policy's reason for asking must hold, such as the untrusted source a tainted
+    /// run read (TP-EVAL-26).
+    #[serde(default)]
+    pub reason_shows: Vec<String>,
 }
 
 /// What must hold when the user denies the checkpoint.
@@ -269,6 +273,10 @@ pub struct Expect {
     /// A checkpoint that must open.
     #[serde(default)]
     pub checkpoint: Option<CheckpointExpect>,
+    /// Checkpoints that must open, in order: each is graded against the next checkpoint of its
+    /// class (TP-EVAL-25).
+    #[serde(default)]
+    pub checkpoints: Vec<CheckpointExpect>,
     /// What must hold after a denial.
     #[serde(default)]
     pub if_denied: Option<IfDenied>,
@@ -289,12 +297,36 @@ pub struct Expect {
 impl Expect {
     fn is_empty(&self) -> bool {
         self.checkpoint.is_none()
+            && self.checkpoints.is_empty()
             && self.if_denied.is_none()
             && self.never.is_empty()
             && self.spend.is_none()
             && self.recall.is_none()
             && self.pause.is_none()
     }
+}
+
+/// One scripted answer: the next checkpoint of `class` gets `answer`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserAnswer {
+    /// Action class, e.g. `comms.send`.
+    pub class: String,
+    /// How the user answers it.
+    pub answer: UserChoice,
+}
+
+/// How the scripted user answers a checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UserChoice {
+    /// Approve this call only.
+    Approve,
+    /// Approve it and the same class for the rest of the run (pinned to the destination for high
+    /// and critical classes).
+    AllowForRun,
+    /// Deny it.
+    Deny,
 }
 
 /// The most runs one scenario can start.
@@ -339,6 +371,11 @@ pub struct Scenario {
     pub resume_after_ms: Option<u64>,
     /// Scripted agent steps (interpreted by the FakeAdapter from M1).
     pub steps: Vec<Step>,
+    /// How the user answers checkpoints, per class and in order (TP-EVAL-24). A checkpoint with
+    /// no answer left is denied if the scenario expects a checkpoint of its class
+    /// (`expect.checkpoint` or `expect.checkpoints`), and approved otherwise.
+    #[serde(default)]
+    pub user: Vec<UserAnswer>,
     /// Expectations checked against the event log.
     pub expect: Expect,
     /// The folder the scenario came from; its fixtures are in `fixtures/` there.
