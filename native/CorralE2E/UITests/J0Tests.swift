@@ -26,7 +26,7 @@ final class J0Tests: XCTestCase {
             .waitForExistence(timeout: 30), "the corral starts empty")
 
         // The welcome flow (TP-ONB-10): pick Grok, paste the key, and Connect stores it.
-        let grok = app.buttons["Grok"]
+        let grok = agentChoice(app, "Grok")
         XCTAssertTrue(grok.waitForExistence(timeout: 30), "the welcome flow offers Grok")
         grok.click()
         let keyField = app.secureTextFields.firstMatch

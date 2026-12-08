@@ -36,6 +36,17 @@ extension XCTestCase {
         return query.matching(NSPredicate(format: either, text, text)).firstMatch
     }
 
+    /// One of the welcome flow's agents, by name. Each is a toggle button (`aria-pressed`), which
+    /// WebKit shows to accessibility as a toggle or a checkbox rather than a plain button, so this
+    /// matches the label on any of those.
+    @MainActor
+    func agentChoice(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        let kinds: [XCUIElement.ElementType] = [.button, .toggle, .checkBox, .radioButton]
+        let predicate = NSPredicate(format: "label == %@ AND elementType IN %@",
+                                    name, kinds.map { NSNumber(value: $0.rawValue) })
+        return app.descendants(matching: .any).matching(predicate).firstMatch
+    }
+
     /// A drop, by its agent's name and status ("Grok, working, number 1 by use").
     @MainActor
     func drop(_ app: XCUIApplication, _ name: String, _ status: String) -> XCUIElement {
