@@ -161,7 +161,7 @@ The tap (step 5) isn't needed until v1.0 itself, since only a release writes the
 |---|---|
 | PR gates and nightly suites green for 7 days | Not yet. The UI nightly's J0 failed every night from the welcome flow (#210) to 2026-12-08: the test looked for the agent choices as plain buttons, and they're toggles. The docs workflow fails until Pages is on. The rest of `main` is green, apart from runs cancelled for lack of a macOS runner. The week starts once both are fixed. |
 | EV-SAFE gate 100%; the full eval suite at or above every target | The EV-SAFE gate passes in full, on the fake and on Claude's wire. Not yet: EV-COST-04 and 05 need provider keys, and EV-UX-02 (how often a benign task's checkpoint was worth asking) isn't measured. |
-| Fuzz targets an hour each, no findings | FZ-01 on 2026-12-01. FZ-02 on 2026-12-08. |
+| Fuzz targets an hour each, no findings | FZ-01 on 2026-12-01. FZ-02 not yet: two runs on 2026-12-08 found nothing (about 470,000 inputs in 20 minutes, then 290,000 in 11), but each stopped when the cloud workspace restarted. It needs an unbroken hour on your Mac, using the command in `crates/corral-tools/fuzz/README.md`. |
 | Performance budgets on the oldest supported Mac (M1, 8 GB) | Not yet. The nightly measures on a hosted runner; this needs your M1, or one like it. |
 | Threat model reviewed by the owner; every T-row has a passing check | Waiting on your sign-off of [09-security-review.md](09-security-review.md). Open items 1–3, 5–7 and 9 are done; 4 (EV-COST-04/05) and 8 (EV-UX-02) remain. |
 | Signed, notarized, updater signature verified on a clean machine | After rc.1 and rc.2, by hand (steps 3 and 4 above). |
