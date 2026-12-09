@@ -196,6 +196,41 @@ struct CorralDropPressStyle: ButtonStyle {
     }
 }
 
+/// A drop settling as its folded trace column lands: a dip to 0.97 and back (docs/07 §7.2). It
+/// draws frames only while it settles.
+struct CorralDropSettle: ViewModifier {
+    /// When the drop's column began to fold, in seconds since the reference date.
+    let folded: TimeInterval?
+    let reduceMotion: Bool
+
+    @State private var settled = false
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion || settled || folded == nil)) { context in
+            let elapsed = folded.map { context.date.timeIntervalSinceReferenceDate - $0 }
+                ?? CorralTraceMotion.settleLength(reduceMotion: false)
+            content.scaleEffect(CorralTraceMotion.settle(at: elapsed, reduceMotion: reduceMotion))
+        }
+        .task(id: folded) {
+            settled = false
+            guard let folded else {
+                settled = true
+                return
+            }
+            let left = folded + CorralTraceMotion.settleLength(reduceMotion: reduceMotion)
+                - Date().timeIntervalSinceReferenceDate
+            if left > 0 {
+                do {
+                    try await Task.sleep(for: .seconds(left))
+                } catch {
+                    return // The drop folded again; that settle took over.
+                }
+            }
+            settled = true
+        }
+    }
+}
+
 /// The needs-you ring: three pulses from `started`, then steady. It draws frames only while it
 /// pulses, so a corral waiting on you costs nothing once the pulses are over.
 struct CorralPulseRing: View {

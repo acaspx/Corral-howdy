@@ -123,6 +123,30 @@ public enum CorralTraceMotion {
         reduceMotion ? 0 : advanceSettle
     }
 
+    /// When a folding column's last card lands in its drop, from the start of the fold.
+    public static var landing: TimeInterval { foldDelay(.stack) + CorralMotion.exit.duration }
+    /// How far the drop dips as its column lands.
+    public static let settleDip: CGFloat = 0.97
+
+    /// The drop's scale `elapsed` seconds after its column began to fold (docs/07 §7.2): it dips
+    /// toward 0.97 as the cards come down, then settles back to 1 on the same no-bounce spring as
+    /// the subtask advance. Under Reduce Motion it doesn't scale.
+    public static func settle(at elapsed: TimeInterval, reduceMotion: Bool) -> CGFloat {
+        guard !reduceMotion, elapsed > 0, elapsed < settleLength(reduceMotion: false) - 1e-9 else { return 1 }
+        let depth = 1 - settleDip
+        if elapsed <= landing {
+            return 1 - depth * CGFloat(CorralMotion.eased(elapsed / landing))
+        }
+        let t = elapsed - landing
+        let omega = 2 * Double.pi / CorralMotion.retargetResponse
+        return 1 - depth * CGFloat((1 + omega * t) * exp(-omega * t))
+    }
+
+    /// How long the drop takes to settle after its column begins to fold.
+    public static func settleLength(reduceMotion: Bool) -> TimeInterval {
+        reduceMotion ? 0 : landing + advanceSettle
+    }
+
     /// A column's opacity while the card for `focused` is open: the others fade to 28%.
     public static func opacity(of id: String, focused: String?) -> Double {
         guard let focused, focused != id else { return 1 }
@@ -170,13 +194,17 @@ public struct CorralTraceClock: Equatable, Sendable {
 
     public init() {}
 
-    /// The columns the core sent at `now`.
-    public mutating func update(_ columns: [CorralTrace.Column], at now: TimeInterval) {
+    /// The columns the core sent at `now`. Returns the IDs of the columns that began to fold, so
+    /// their drops can settle as they land.
+    @discardableResult
+    public mutating func update(_ columns: [CorralTrace.Column], at now: TimeInterval) -> [String] {
+        var folding: [String] = []
         let ids = Set(columns.map(\.id))
         // IDs arrive deduped; keep the first rather than trap if one ever repeats.
         let before = Dictionary(last.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for (index, old) in last.enumerated() where !ids.contains(old.id) && leaving[old.id] == nil {
             leaving[old.id] = Leaving(column: old, index: index, at: now)
+            folding.append(old.id)
             arrived[old.id] = nil
             advanced[old.id] = nil
         }
@@ -193,6 +221,7 @@ public struct CorralTraceClock: Equatable, Sendable {
             }
         }
         last = columns
+        return folding
     }
 
     /// The card for `id` opened (or, with `nil`, the card closed) at `now`.
