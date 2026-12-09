@@ -275,3 +275,41 @@ func columnsDimOverTime() {
     #expect(near(clock.opacity(of: "b", at: 3), 0.28))
     #expect(clock.opacity(of: "b", at: 3 + CorralMotion.exit.duration) == 1)
 }
+
+// MARK: TP-MOTION-12 the drop settles as its column lands
+
+@Test("TP-MOTION-12 the drop dips to 0.97 as its folded column lands, then settles back to 1")
+func dropSettles() {
+    let land = Motion.landing
+    #expect(near(land, Motion.foldDelay(.stack) + CorralMotion.exit.duration), "when the last card lands")
+    #expect(Motion.settle(at: 0, reduceMotion: false) == 1)
+    #expect(near(Motion.settle(at: land, reduceMotion: false), 0.97))
+    let end = Motion.settleLength(reduceMotion: false)
+    #expect(near(end, land + Motion.advanceSettle))
+    #expect(Motion.settle(at: end, reduceMotion: false) == 1)
+    #expect(Motion.settle(at: 10, reduceMotion: false) == 1)
+    #expect(Motion.settle(at: -1, reduceMotion: false) == 1)
+    var last: CGFloat = 1
+    for i in 1...100 {
+        let t = Double(i) / 100 * end
+        let scale = Motion.settle(at: t, reduceMotion: false)
+        #expect(scale >= 0.97 - 1e-9 && scale <= 1, "between 0.97 and 1: \(scale) at \(t)")
+        if t <= land { #expect(scale <= last + 1e-9, "dips while the cards come down") }
+        else { #expect(scale >= last - 1e-9, "settles back without bouncing") }
+        last = scale
+    }
+    #expect(Motion.settle(at: land, reduceMotion: true) == 1, "Reduce Motion: no scale")
+    #expect(Motion.settleLength(reduceMotion: true) == 0)
+}
+
+@Test("TP-MOTION-12 the clock says which columns began folding, once each")
+func clockReportsFolds() {
+    var clock = CorralTraceClock()
+    #expect(clock.update([column("a"), column("b")], at: 0).isEmpty)
+    #expect(clock.update([column("a")], at: 1) == ["b"])
+    #expect(clock.update([column("a")], at: 1.05).isEmpty, "still folding: not again")
+    #expect(Set(clock.update([], at: 2)) == ["a"])
+    clock.settle(at: 5, reduceMotion: false)
+    clock.update([column("b")], at: 6)
+    #expect(clock.update([], at: 7) == ["b"], "a column that came back folds again")
+}
