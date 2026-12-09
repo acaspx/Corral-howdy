@@ -26,15 +26,18 @@ final class J0Tests: XCTestCase {
             .waitForExistence(timeout: 30), "the corral starts empty")
 
         // The welcome flow (TP-ONB-10): pick Grok, paste the key, and Connect stores it.
-        let grok = app.buttons["Grok"]
+        let grok = agentChoice(app, "Grok")
         XCTAssertTrue(grok.waitForExistence(timeout: 30), "the welcome flow offers Grok")
         grok.click()
         let keyField = app.secureTextFields.firstMatch
         XCTAssertTrue(keyField.waitForExistence(timeout: 10), "Grok's key field shows")
+        // The key's card opens below the list, past the fold on a runner's screen.
+        reveal(keyField, in: app)
         keyField.click()
         keyField.typeText(Self.key)
         let connect = app.buttons["Connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        reveal(connect, in: app)
         connect.click()
 
         // Grok drops into the corral.
@@ -48,7 +51,9 @@ final class J0Tests: XCTestCase {
         XCTAssertTrue(task.waitForExistence(timeout: 10), "the pinned card has a task field")
         task.click()
         task.typeText(Self.question)
-        app.buttons["Send task"].click()
+        // The card's Send, not the welcome flow's own first task (its Send has the same name,
+        // as a web button's title rather than a label).
+        app.buttons.matching(NSPredicate(format: "label == %@", "Send task")).firstMatch.click()
 
         // The ring turns (TP-SKEL-03).
         let working = drop(app, "Grok", "working")

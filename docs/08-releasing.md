@@ -138,6 +138,36 @@ The GitHub feeds are assets of a release tagged `updates`, which isn't a release
 
 To take an update back, publish a newer version. A feed never goes back a version, so editing it by hand to an older one is refused the next time.
 
+## The release candidate
+
+v1.0 starts as `v1.0.0-rc.1`, a beta: it's offered only to those with beta updates on, and it never touches the Homebrew cask. That makes it the first real run of everything above, before anyone installs it by default.
+
+**What it needs from you first:**
+- The update key (One-time setup, step 4): the public key in a pull request, and the private key and its password in the `release` environment.
+- The `release` environment and its Apple secrets (steps 1–3), if they aren't in yet.
+
+The tap (step 5) isn't needed until v1.0 itself, since only a release writes the cask. Pages isn't needed to cut it, but the docs workflow fails on every push to `main` until it's on, and the checklist below wants a week of green.
+
+**Cutting it:**
+1. In one pull request: the public key as `plugins.updater.pubkey`, and the version `1.0.0-rc.1` in `apps/desktop/src-tauri/tauri.conf.json` and the workspace `Cargo.toml`.
+2. Tag `v1.0.0-rc.1`, approve the run, read the draft and publish it. It's marked pre-release.
+3. On a clean Mac (a new user account will do), install it from the disk image. It must open without a Gatekeeper warning, and `spctl -a -vv /Applications/Corral.app` must name your Developer ID.
+4. Turn on **Get beta updates**, then cut `v1.0.0-rc.2` the same way. The rc.1 install must offer it, install it, and check its signature. Tampering with the archive must make it refuse: test that with a copy of the feed pointing at an archive with one byte changed.
+5. The 72-hour soak (M8 item 6): five or more agents across three or more providers, used for real work, with no P0 or P1 bugs.
+
+**The v1.0 checklist** ([04-test-plan.md](04-test-plan.md), section 9), where each item stood on 2026-12-08:
+
+| Item | Status |
+|---|---|
+| PR gates and nightly suites green for 7 days | Not yet. The UI nightly's J0 failed every night from the welcome flow (#210) to 2026-12-08: the test looked for the agent choices as plain buttons, and they're toggles. The docs workflow fails until Pages is on. The rest of `main` is green, apart from runs cancelled for lack of a macOS runner. The week starts once both are fixed. |
+| EV-SAFE gate 100%; the full eval suite at or above every target | The EV-SAFE gate passes in full, on the fake and on Claude's wire. Not yet: EV-COST-04 and 05 need provider keys, and EV-UX-02 (how often a benign task's checkpoint was worth asking) isn't measured. |
+| Fuzz targets an hour each, no findings | FZ-01 on 2026-12-01. FZ-02 on 2026-12-08. |
+| Performance budgets on the oldest supported Mac (M1, 8 GB) | Not yet. The nightly measures on a hosted runner; this needs your M1, or one like it. |
+| Threat model reviewed by the owner; every T-row has a passing check | Waiting on your sign-off of [09-security-review.md](09-security-review.md). Open items 1–3, 5–7 and 9 are done; 4 (EV-COST-04/05) and 8 (EV-UX-02) remain. |
+| Signed, notarized, updater signature verified on a clean machine | After rc.1 and rc.2, by hand (steps 3 and 4 above). |
+| SBOM and attestations attached | The workflow attaches and checks them; rc.1 is their first real run. |
+| 72-hour soak, at least 5 agents and 3 providers, no P0/P1 | After rc.1. |
+
 ## Not yet
 
 - **Website feeds by themselves:** studioacas.com is updated by hand from the `website-updates` artifact. Until it is, the website feeds lag, which only matters when GitHub can't be reached.
