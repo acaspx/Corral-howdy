@@ -193,6 +193,8 @@ public struct CorralGlassView: View {
 
     /// Bump to put keyboard focus on a drop (docs/07 §10, TP-A11Y-01).
     public var focusRequest: CorralFocusRequest
+    /// When each drop's trace column began to fold: the drop settles as it lands (docs/07 §7.2).
+    public var folds: [String: TimeInterval]
     /// Space or Return opened a drop's card, or ↑ or Esc went back to the bar.
     public var onKeyboard: ((CorralKeyboard.Move) -> Void)?
 
@@ -213,12 +215,14 @@ public struct CorralGlassView: View {
                 onSelectionChange: (([String]) -> Void)? = nil,
                 onDragUp: ((String) -> Void)? = nil,
                 focusRequest: CorralFocusRequest = CorralFocusRequest(),
+                folds: [String: TimeInterval] = [:],
                 onKeyboard: ((CorralKeyboard.Move) -> Void)? = nil) {
         self.agents = agents; self.hiddenCount = hiddenCount; self.onIntent = onIntent
         self.onHoverDrop = onHoverDrop
         self.onSelectionChange = onSelectionChange
         self.onDragUp = onDragUp
         self.focusRequest = focusRequest
+        self.folds = folds
         self.onKeyboard = onKeyboard
     }
 
@@ -324,6 +328,7 @@ public struct CorralGlassView: View {
             .frame(width: blob.radius * 2, height: blob.radius * 2)
             .overlay(statusRing(agent.shownStatus, radius: blob.radius, selected: selected,
                                 pulseStart: pulses.started(agent.id)))
+            .modifier(CorralDropSettle(folded: folds[agent.id], reduceMotion: reduceMotion))
             .contentShape(Circle())
         }
         // Down to 0.96 while pressed, back on release (`motion.press`, TP-MOTION-01).

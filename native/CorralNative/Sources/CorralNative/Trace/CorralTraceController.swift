@@ -37,6 +37,8 @@ public final class CorralTraceController {
     private var shown: (trace: CorralTrace, rankedIDs: [String], barFrame: CGRect?)?
     /// Redraws once the moment in progress ends, so a folded column leaves and the timeline stops.
     private var settleTimer: Timer?
+    /// A column began to fold into drop `id` at this time: the drop settles as it lands.
+    public var onFold: (String, TimeInterval) -> Void = { _, _ in }
 
     /// `onIntent`: a task card's click, for Rust.
     public init(corralPanel: CorralPanel, onIntent: @escaping (CorralIntent) -> Void) {
@@ -61,8 +63,9 @@ public final class CorralTraceController {
     public func update(trace: CorralTrace, rankedIDs: [String], barFrame: CGRect?) {
         let now = Self.now
         shown = (trace, rankedIDs, barFrame)
-        model.clock.update(trace.columns, at: now)
+        let folding = model.clock.update(trace.columns, at: now)
         render(at: now)
+        for id in folding { onFold(id, now) }
     }
 
     /// The card for drop `id` opened (or, with `nil`, closed): the other columns fade to 28%

@@ -61,6 +61,8 @@ final class CorralBridgeModel: ObservableObject {
     @Published var talkKey = CorralTalkKey.load()
     /// Another app holds it.
     @Published var talkKeyTaken = false
+    /// When each drop's trace column last began to fold, so the drop settles as it lands.
+    @Published var folds: [String: TimeInterval] = [:]
 }
 
 struct CorralBridgeRoot: View {
@@ -84,7 +86,7 @@ struct CorralBridgeRoot: View {
             MainActor.assumeIsolated {
                 CorralBridge.bar?.open(naming: CorralBridge.model.agents.first(where: { $0.id == id })?.name)
             }
-        }, focusRequest: model.focus, onKeyboard: { move in
+        }, focusRequest: model.focus, folds: model.folds, onKeyboard: { move in
             MainActor.assumeIsolated { CorralBridge.keyboard(move) }
         })
         .contextMenu {
@@ -179,6 +181,15 @@ enum CorralBridge {
         }
         trace = CorralTraceController(corralPanel: panel) { intent in
             MainActor.assumeIsolated { CorralBridge.emit(intent) }
+        }
+        trace?.onFold = { id, at in
+            MainActor.assumeIsolated {
+                // Only drops in the corral: the map never outgrows the roster.
+                let shown = Set(CorralBridge.model.agents.map(\.id))
+                var folds = CorralBridge.model.folds.filter { shown.contains($0.key) }
+                if shown.contains(id) { folds[id] = at }
+                CorralBridge.model.folds = folds
+            }
         }
         hotkey = CorralHotkey {
             MainActor.assumeIsolated { CorralBridge.bar?.summon() }

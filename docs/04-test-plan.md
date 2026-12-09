@@ -579,6 +579,7 @@ Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None
 - **TP-MOTION-09** Done, Send back and Recall-all fold the column into its drop: pill, card and stack drop 8 pt and fade 30 ms apart, top first, and the wire draws back last; under Reduce Motion the column fades out as one
 - **TP-MOTION-10** The trace clock: a new column, or a new task in one, builds up; a column that ends keeps its place while it folds, then leaves; one that comes back while folding builds up again; nothing moving means no frames (the timeline is paused); a repeated ID never traps
 - **TP-MOTION-11** While a card is open the other trace columns fade to 28% (over `motion.enter`, and back over `motion.exit`); the card crossfades between working, needs you, done and failed, and between drops, with the state before blurring to 2 pt at the midpoint (none under Reduce Motion); the live card keeps its identity, so what's typed in it stays
+- **TP-MOTION-12** A drop settles as its folded column lands: it dips toward 0.97 while the cards come down (until the last one lands, 180 ms in), then springs back to 1 with no bounce, never past either; the trace clock reports each column that begins to fold once, so the corral knows when; under Reduce Motion the drop doesn't scale
 - **TP-PLAY-01** The desktop playground builds in CI against the current `CorralNative` library
 - **TP-PLAY-02** The playground clamps `--agents` to 0–12 and puts the corral back at bottom center when displays change
 
