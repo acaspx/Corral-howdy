@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { External, Icon } from "@/components/glaze/icon";
-import { Alert, AlertDescription } from "@/components/glaze/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "@/components/glaze/ui/alert";
 import { Button } from "@/components/glaze/ui/button";
 import { Card, CardContent } from "@/components/glaze/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/glaze/ui/field";
 import { Input } from "@/components/glaze/ui/input";
-import { Item, ItemContent, ItemDescription, ItemGroup } from "@/components/glaze/ui/item";
+import { RadioGroup, RadioGroupOption } from "@/components/glaze/ui/radio-group";
 import { NativeSelect } from "@/components/glaze/ui/select";
 import { Textarea } from "@/components/glaze/ui/textarea";
 import { ClaudeCode } from "./ClaudeCode";
@@ -58,6 +58,8 @@ export function Welcome({
   const [choice, setChoice] = useState<Choice | null>(null);
   const [skipping, setSkipping] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The corral couldn't be checked: Try again asks once more (TP-ONB-11). */
+  const [checkFailed, setCheckFailed] = useState(false);
   const titleId = useId();
   const pickId = useId();
 
@@ -66,14 +68,25 @@ export function Welcome({
       setStatus(await onboardingApi.status());
     } catch (e: unknown) {
       setError(`Couldn't check the corral: ${errorText(e)}`);
+      setCheckFailed(true);
     }
   }, [onboardingApi]);
+
+  async function tryAgain() {
+    setError(null);
+    setCheckFailed(false);
+    await look();
+  }
 
   useEffect(() => {
     let live = true;
     onboardingApi.status().then(
       (s) => live && setStatus(s),
-      (e: unknown) => live && setError(`Couldn't check the corral: ${errorText(e)}`),
+      (e: unknown) => {
+        if (!live) return;
+        setError(`Couldn't check the corral: ${errorText(e)}`);
+        setCheckFailed(true);
+      },
     );
     return () => {
       live = false;
@@ -97,6 +110,7 @@ export function Welcome({
       onDone();
     } catch (e: unknown) {
       setError(`Couldn't skip setup: ${errorText(e)}`);
+      setCheckFailed(false);
       setSkipping(false);
     }
   }
@@ -121,6 +135,13 @@ export function Welcome({
       {error && (
         <Alert status="fail">
           <AlertDescription>{error}</AlertDescription>
+          {checkFailed && (
+            <AlertAction>
+              <Button variant="secondary" size="sm" onClick={() => void tryAgain()}>
+                Try again
+              </Button>
+            </AlertAction>
+          )}
         </Alert>
       )}
 
@@ -128,21 +149,17 @@ export function Welcome({
         <h2 id={pickId} className="type-heading">
           Pick an agent
         </h2>
-        <ItemGroup role="group" aria-label="Agents">
-          {CHOICES.map((c) => {
-            const picked = choice?.id === c.id;
-            return (
-              <Item key={c.id} selected={picked} role={undefined}>
-                <ItemContent className="flex-row flex-wrap items-center gap-x-3">
-                  <Button variant="ghost" size="sm" aria-pressed={picked} onClick={() => setChoice(c)}>
-                    {c.name}
-                  </Button>
-                  <ItemDescription>{c.runsOn}</ItemDescription>
-                </ItemContent>
-              </Item>
-            );
-          })}
-        </ItemGroup>
+        {/* One choice of six: a radio group, so the whole row picks, the arrows move between
+            choices and one Tab moves on (UI review 2026-12-08). */}
+        <RadioGroup
+          aria-label="Agents"
+          value={choice?.id ?? null}
+          onValueChange={(id) => setChoice(CHOICES.find((c) => c.id === id) ?? null)}
+        >
+          {CHOICES.map((c) => (
+            <RadioGroupOption key={c.id} value={c.id} label={c.name} description={c.runsOn} />
+          ))}
+        </RadioGroup>
       </section>
 
       {choice && (
@@ -365,8 +382,10 @@ function KeyForm({
               value={draft}
               onChange={(e) => void typed(e.target.value)}
               disabled={busy}
+              aria-invalid={other !== null || undefined}
             />
-            <FieldDescription>{hint}</FieldDescription>
+            {/* Another provider's key marks the field itself, and says so in its line. */}
+            <FieldDescription className={other ? "text-fail-text" : undefined}>{hint}</FieldDescription>
           </Field>
           <Button
             type="submit"
