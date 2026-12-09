@@ -51,7 +51,9 @@ final class J0Tests: XCTestCase {
         XCTAssertTrue(task.waitForExistence(timeout: 10), "the pinned card has a task field")
         task.click()
         task.typeText(Self.question)
-        app.buttons["Send task"].click()
+        // The card's Send, not the welcome flow's own first task (its Send has the same name,
+        // as a web button's title rather than a label).
+        app.buttons.matching(NSPredicate(format: "label == %@", "Send task")).firstMatch.click()
 
         // The ring turns (TP-SKEL-03).
         let working = drop(app, "Grok", "working")
