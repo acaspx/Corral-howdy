@@ -36,7 +36,7 @@ export const Loading: Story = { args: { onboardingApi: onboardingApi(undefined, 
 export const ConnectGrok: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Grok" }));
+    await userEvent.click(await canvas.findByRole("radio", { name: "Grok" }));
     await expect(canvas.getByRole("button", { name: "Get a key at console.x.ai" })).toBeInTheDocument();
   },
 };
@@ -45,7 +45,7 @@ export const ConnectGrok: Story = {
 export const WrongProvidersKey: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Claude" }));
+    await userEvent.click(await canvas.findByRole("radio", { name: "Claude" }));
     await userEvent.type(canvas.getByLabelText("Anthropic API key"), "xai-not-a-real-key-0000");
     await expect(await canvas.findByText("That looks like an xAI key, not an Anthropic key.")).toBeInTheDocument();
   },
@@ -55,7 +55,7 @@ export const WrongProvidersKey: Story = {
 export const ConnectGpt: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "GPT" }));
+    await userEvent.click(await canvas.findByRole("radio", { name: "GPT" }));
     await expect(canvas.getByRole("button", { name: "Sign in with ChatGPT" })).toBeInTheDocument();
   },
 };
@@ -64,7 +64,7 @@ export const ConnectGpt: Story = {
 export const ConnectClaudeCode: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Claude Code" }));
+    await userEvent.click(await canvas.findByRole("radio", { name: "Claude Code" }));
     await expect(await canvas.findByRole("heading", { name: "Claude Code" })).toBeInTheDocument();
   },
 };
@@ -73,7 +73,7 @@ export const ConnectClaudeCode: Story = {
 export const AddCustomAgent: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Add a custom agent" }));
+    await userEvent.click(await canvas.findByRole("radio", { name: "Add a custom agent" }));
     await expect(await canvas.findByRole("heading", { name: "Imported agents" })).toBeInTheDocument();
   },
 };
@@ -100,22 +100,26 @@ export const Sent: Story = {
   },
 };
 
-/** The first task refused: why, and the step stays. */
+/** The first task refused, with an error the core really returns: why, and the step stays. */
 export const TaskRefused: Story = {
   args: {
     onboardingApi: onboardingApi(
       { done: false, agents: [grokFirst] },
-      { firstTask: async () => Promise.reject("Grok's key was refused by xAI.") },
+      { firstTask: async () => Promise.reject("Grok is still working. Stop it or wait for it to finish.") },
     ),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("button", { name: "Send task" }));
-    await expect(await canvas.findByText("Grok's key was refused by xAI.")).toBeInTheDocument();
+    await expect(await canvas.findByText("Grok is still working. Stop it or wait for it to finish.")).toBeInTheDocument();
   },
 };
 
-/** The core couldn't say: the flow still offers the agents. */
+/** The core couldn't say: the flow still offers the agents, and Try again asks once more. */
 export const CouldntCheck: Story = {
   args: { onboardingApi: onboardingApi(undefined, { status: async () => Promise.reject("The corral isn't open yet.") }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  },
 };

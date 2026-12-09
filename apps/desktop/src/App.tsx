@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { ChatGptPlan } from "./ChatGptPlan";
 import { chatgptApi as defaultPlanApi, type ChatGptApi } from "./chatgptApi";
 import { ClaudeCode } from "./ClaudeCode";
@@ -38,13 +38,14 @@ import {
   type OnboardingApi,
 } from "./onboardingApi";
 import { Welcome } from "./Welcome";
+import { Spend } from "./Spend";
 import { Updates } from "./Updates";
 import { updatesApi as defaultUpdatesApi, type UpdatesApi } from "./updatesApi";
 
 /**
  * The main window: Corral's deep-work surface (traces, agent and policy editors, spend, settings),
  * built with Glaze (ADR-016). The corral, hover cards and trace tree are native Swift
- * (docs/07-brand-and-corral-surface.md). Spend arrives in M4. Until onboarding is done it shows
+ * (docs/07-brand-and-corral-surface.md). Until onboarding is done it shows
  * the welcome flow instead (M8 item 4, TP-ONB-10); if the core can't say, the settings show.
  */
 export function App({
@@ -132,28 +133,7 @@ export function App({
       <CorralSettings api={corralApi} />
       <Updates api={updatesApi} />
       <TraceViewer api={tracesApi} />
-      <Spend />
-      <p className="type-caption text-text-2" role="status">
-        Walking skeleton: connect a key and its agent joins the corral; Grok,
-        Claude and Muse Spark take tasks on their keys, and GPT on a ChatGPT
-        plan. Right-click the corral to place it, add linked apps, or stop all
-        agents.
-      </p>
+      <Spend key={`spend-${planChanges}`} api={agentApi} />
     </main>
-  );
-}
-
-/** Spend arrives in M4: what each agent has cost, against its limits. */
-function Spend() {
-  const headingId = useId();
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-1">
-      <h2 id={headingId} className="type-heading">
-        Spend
-      </h2>
-      <p className="type-body-sm text-text-2">
-        What each agent has cost, against its limits.
-      </p>
-    </section>
   );
 }

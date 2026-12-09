@@ -18,6 +18,7 @@ import {
   toolsApi,
   toolsView,
   tracesApi,
+  updatesApi,
 } from "./fixtures/apis";
 
 // The whole main window, every section with its fixtures: what axe checks as a page, landmarks
@@ -43,6 +44,7 @@ export const MainWindow: Story = {
     claudeCodeApi: claudeCodeApi(claudeCodeAdded()),
     mcpApi: mcpApi(mcpViews([mcpServer()])),
     customApi: customAgentsApi([customAgent()]),
+    updatesApi: updatesApi(),
   },
 };
 
@@ -59,6 +61,7 @@ export const FreshInstall: Story = {
     claudeCodeApi: claudeCodeApi(),
     mcpApi: mcpApi(mcpViews([])),
     customApi: customAgentsApi(),
+    updatesApi: updatesApi(),
   },
 };
 

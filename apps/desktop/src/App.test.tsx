@@ -26,9 +26,9 @@ describe("App (walking skeleton)", () => {
     }
   });
 
-  it("is honest about what's wired up", async () => {
+  it("says nothing about how it was built (UI review 2026-12-08)", async () => {
     await renderApp();
-    expect(screen.getByRole("status")).toHaveTextContent(/walking skeleton/i);
+    expect(screen.queryByText(/walking skeleton/i)).not.toBeInTheDocument();
   });
 
   it("asks for an API key from any provider", async () => {

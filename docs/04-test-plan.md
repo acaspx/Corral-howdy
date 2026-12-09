@@ -483,10 +483,13 @@ Decided 2026-12-02: until onboarding is done, the main window shows a welcome fl
 - **TP-ONB-04** The first task goes through the corral's own controls, as a drop's card sends one, and then onboarding is done; it's sent once, only to an agent in the corral, and not before the corral opens; a refused task says why and leaves onboarding open
 - **TP-ONB-05** A damaged or oversized `onboarding.json` is an error, not a guess
 - **TP-ONB-06** Each provider's key page is one fixed HTTPS URL on its own site: `console.x.ai`, `platform.claude.com/settings/keys`, `platform.openai.com/api-keys`, `dev.meta.ai`; the window names only the provider
-- **TP-ONB-07** The flow offers the six choices, adding a custom agent last, with nothing picked; picking one shows how it connects, with a link to its key page (`apps/desktop/src/Welcome.test.tsx`)
-- **TP-ONB-08** A key connects and its field clears; a key from another provider is called out and can't connect there; GPT offers the ChatGPT plan first and an OpenAI key second; Claude Code shows its adapter's setup and the Anthropic key; a custom agent shows the manifest import and every provider's keys. Once an agent is in the corral, the first task follows
+- **TP-ONB-07** The flow offers the six choices as a radio group (one Tab stop; the arrows move), adding a custom agent last, with nothing picked; the whole row picks, its description read with its name; picking one shows how it connects, with a link to its key page (`apps/desktop/src/Welcome.test.tsx`)
+- **TP-ONB-08** A key connects and its field clears; a key from another provider is called out on the field itself (`aria-invalid`, its line in the error colour) and can't connect there; GPT offers the ChatGPT plan first and an OpenAI key second; Claude Code shows its adapter's setup and the Anthropic key; a custom agent shows the manifest import and every provider's keys. Once an agent is in the corral, the first task follows
 - **TP-ONB-09** The first task is filled in ("Tell me what you can do in Corral, in three lines."), editable, and asks which agent when there are several; once sent the flow says where to watch it; a refused one says why and stays
 - **TP-ONB-10** The window shows the flow until onboarding is done, and the settings page once it is, or if the core can't say; Skip setup finishes it (`apps/desktop/src/App.onboarding.test.tsx`)
+- **TP-ONB-11** When the corral can't be checked, the flow says why and Try again asks once more
+- **TP-SPEND-01** The main window's Spend section lists each agent's spend this month against its monthly cap (its own, or the default) and the total against the cap for all agents; GPT on the ChatGPT plan has no dollar cap; spend the corral hasn't counted yet says so (`apps/desktop/src/Spend.test.tsx`)
+- **TP-SPEND-02** A failed load says why, and Refresh loads again
 
 ### Updates (M8 item 2)
 Decided 2026-12-03: Corral checks on launch and once a day, asks before installing, and never restarts while an agent works. It reads GitHub's feed first and studioacas.com/corral/updates when GitHub can't be reached. Beta updates are a switch in the main window ([08-releasing.md](08-releasing.md)).
