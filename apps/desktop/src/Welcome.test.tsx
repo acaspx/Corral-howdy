@@ -35,19 +35,30 @@ async function show(
   await act(async () => {});
 }
 
+// The choices are a radio group (UI review 2026-12-08): one Tab stop, arrows move, and the whole
+// row, name and description, picks.
+function agents() {
+  return screen.getByRole("radiogroup", { name: "Agents" });
+}
+
 function choices() {
-  return within(screen.getByRole("group", { name: "Agents" })).getAllByRole("button");
+  return within(agents()).getAllByRole("radio");
+}
+
+/** A radio's name: the label it's tied to. */
+function nameOf(radio: HTMLElement) {
+  return document.getElementById(radio.getAttribute("aria-labelledby") ?? "")?.textContent;
 }
 
 function pick(name: string) {
-  fireEvent.click(within(screen.getByRole("group", { name: "Agents" })).getByRole("button", { name }));
+  fireEvent.click(within(agents()).getByRole("radio", { name }));
 }
 
 describe("Welcome", () => {
   it("TP-ONB-07 offers each agent, adding a custom one last, with nothing picked yet", async () => {
     await show();
     expect(screen.getByRole("heading", { level: 1, name: "Welcome to Corral" })).toBeInTheDocument();
-    expect(choices().map((b) => b.textContent)).toEqual([
+    expect(choices().map(nameOf)).toEqual([
       "Grok",
       "Claude",
       "Muse Spark",
@@ -55,7 +66,7 @@ describe("Welcome", () => {
       "Claude Code",
       "Add a custom agent",
     ]);
-    expect(choices().every((b) => b.getAttribute("aria-pressed") === "false")).toBe(true);
+    expect(choices().every((r) => r.getAttribute("aria-checked") === "false")).toBe(true);
     expect(screen.queryByRole("heading", { name: /^Connect/ })).not.toBeInTheDocument();
   });
 
@@ -63,14 +74,20 @@ describe("Welcome", () => {
     const onboarding = onboardingApi(empty, { openKeyPage: vi.fn(async () => {}) });
     await show({ onboarding });
     pick("Grok");
-    expect(within(screen.getByRole("group", { name: "Agents" })).getByRole("button", { name: "Grok" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(within(agents()).getByRole("radio", { name: "Grok" })).toHaveAttribute("aria-checked", "true");
     const step = screen.getByRole("region", { name: "Connect Grok" });
     fireEvent.click(within(step).getByRole("button", { name: "Get a key at console.x.ai" }));
     expect(onboarding.openKeyPage).toHaveBeenCalledWith("xai");
     expect(within(step).getByLabelText("xAI API key")).toHaveValue("");
+  });
+
+  it("TP-ONB-07 a click on a choice's description picks it too, and the description is read with it", async () => {
+    await show();
+    fireEvent.click(screen.getByText("Runs on an Anthropic API key."));
+    const claude = within(agents()).getByRole("radio", { name: "Claude" });
+    expect(claude).toHaveAttribute("aria-checked", "true");
+    expect(claude).toHaveAccessibleDescription("Runs on an Anthropic API key.");
+    expect(screen.getByRole("region", { name: "Connect Claude" })).toBeInTheDocument();
   });
 
   it("TP-ONB-08 a key connects, the field clears, and the first task follows once Grok joins", async () => {
@@ -104,7 +121,14 @@ describe("Welcome", () => {
     });
     await act(async () => {});
     expect(step).toHaveTextContent("That looks like an xAI key, not an Anthropic key.");
+    // The field itself is marked, and says why (UI review 2026-12-08).
+    const field = within(step).getByLabelText("Anthropic API key");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription("That looks like an xAI key, not an Anthropic key.");
     expect(within(step).getByRole("button", { name: "Connect" })).toBeDisabled();
+    fireEvent.change(field, { target: { value: "" } });
+    await act(async () => {});
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
   });
 
   it("TP-ONB-08 GPT offers a ChatGPT plan or an OpenAI key", async () => {
@@ -188,5 +212,21 @@ describe("Welcome", () => {
     });
     expect(onboarding.finish).toHaveBeenCalled();
     expect(onDone).toHaveBeenCalled();
+  });
+
+  it("TP-ONB-11 when the corral can't be checked, Try again asks once more", async () => {
+    let fail = true;
+    const status = vi.fn(async () => {
+      if (fail) throw "The corral isn't open yet.";
+      return { done: false, agents: [grokFirst] };
+    });
+    await show({ onboarding: onboardingApi(empty, { status }) });
+    expect(screen.getByText("Couldn't check the corral: The corral isn't open yet.")).toBeInTheDocument();
+    fail = false;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    expect(screen.queryByText(/Couldn't check the corral/)).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Give Grok a first task" })).toBeInTheDocument();
   });
 });
