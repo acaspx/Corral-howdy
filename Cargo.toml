@@ -6,7 +6,7 @@ members = ["crates/*", "apps/desktop/src-tauri"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.1"
+version = "1.0.0-rc.1"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
