@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Corral",
-  "version": "0.0.1",
+  "version": "1.0.0-rc.1",
   "identifier": "com.studioacas.corral",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -47,7 +47,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": ""
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU4ODc2OUYyOEFGN0I2QjUKUldTMXR2ZUs4bW1INkJnNDljYXJTOTJjQU1HRDlQTzQrV1kxNlEwelpLZzJFbmR0NGtNVCtvY1QK"
     }
   }
 }
