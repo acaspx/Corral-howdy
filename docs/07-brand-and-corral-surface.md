@@ -220,17 +220,19 @@ Contents, top to bottom:
 3. **Status line:** "Step 4 of 5 · 1m 16s", or "Needs your approval · step 5 of 5"
 4. **Progress:** one segment per plan step (done / now / skipped), then "Now: <step> · elapsed · spend"
 5. **Approval box**, when a checkpoint is pending: "NEEDS YOUR APPROVAL", the action title, the *exact* detail (destination, command, path, verbatim), and chips for the action class and risk tier. More than one pending shows "1 of 3" with arrows
-6. **Buttons**, pinned to the bottom, by state:
+6. **Buttons**, pinned to the bottom, by state. The core decides them (`corral_core::run_card`); the card only words them. "New task" isn't a button: it's the task field under the buttons. The trace opens from the label's chevron (1), so no row has a Trace button.
 
-| State | Buttons |
-|---|---|
-| Idle | **New task** · Settings |
-| Working | Pause · Stop · Trace › (Pause only for agents that stop at safe points; otherwise Stop · Trace ›) |
-| Pausing | **Resume** · Stop · Trace ›, reading "Pausing after this step" until the run reaches its safe point; Resume takes the pause back |
-| Paused | **Resume** · Stop · Trace ›, reading "Paused · step 2 of 5" |
-| Needs you | **Approve** · Deny · Edit… · Trace › |
-| Done | **Send back** · New task · Trace › |
-| Error | **Retry** · Send back · Trace › |
+| State | Buttons | Task field |
+|---|---|---|
+| Idle | none | "Give Scout a task" |
+| Queued | Stop | none |
+| Working | Pause · Stop (Pause only for agents that stop at safe points; otherwise Stop) | none |
+| Pausing | **Resume** · Stop, reading "Pausing after this step" until the run reaches its safe point; Resume takes the pause back | none |
+| Paused | **Resume** · Stop, reading "Paused · step 2 of 5" | none |
+| Needs you | **Approve** · Deny · Edit… | "Deny with a note for Scout" |
+| Done | **Send back** | "Ask a follow-up" (same session) |
+| Stopped | **Send back** | "Give Scout a new task" |
+| Error | **Retry** · Send back | none |
 
 **Safety rules for the buttons** (security model T18; the policy engine still decides, this is presentation):
 - Hovering never approves anything. Approve needs a click or Return on a focused button.
