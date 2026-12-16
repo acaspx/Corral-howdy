@@ -117,6 +117,49 @@ if [ -x "$evals_bin" ]; then
     env CORRAL_EVALS_BIN="$evals_bin" bash -c "cd '$r' && bash '$ci/eval_gate.sh' 0000000000000000000000000000000000000000"
 fi
 
+echo "scope fence (a PR stays inside its issue's Allowed paths, #21)"
+fence() {
+  (cd "$1" && ISSUE_BODIES="$2" PR_BODY="$3" PR_LABELS="$4" PR_AUTHOR="${5:-acaspx}" \
+    bash "$ci/scope_fence.sh" check base)
+}
+ISSUE=$'## Why\nA fix.\n\n## Allowed paths\n- `crates/demo/src/**`\n- `docs/notes.md`\n\n## Out of scope\n- `crates/other/**`'
+WIDE=$'## Scope change\nThe rename has to touch every crate at once.'
+
+r="$(new_repo)"; mkdir -p "$r/crates/other/src"; echo 'pub fn x() {}' > "$r/crates/other/src/lib.rs"; commit "$r"
+expect "TP-CI-14 a change outside the linked issue's Allowed paths fails" 1 fence "$r" "$ISSUE" "" ""
+out="$(fence "$r" "$ISSUE" "" "" 2>&1 || true)"   # only the listing is checked here; the verdict is above
+if grep -q "crates/other/src/lib.rs" <<<"$out"; then ok "TP-CI-14 ...and lists the file"; else bad "TP-CI-14 ...and lists the file"; fi
+
+r="$(new_repo)"; sed -i.bak 's/    42/    41 + 1/' "$r/crates/demo/src/lib.rs"; rm "$r"/crates/demo/src/*.bak
+mkdir -p "$r/docs"; echo notes > "$r/docs/notes.md"; commit "$r"
+expect "TP-CI-14 ...while changes inside it pass" 0 fence "$r" "$ISSUE" "" ""
+
+r="$(new_repo)"; sed -i.bak 's/    42/    41 + 1/' "$r/crates/demo/src/lib.rs"; rm "$r"/crates/demo/src/*.bak
+mkdir -p "$r/crates/other/tests/fixtures" "$r/docs"
+echo '#[test] fn t() {}' > "$r/crates/other/tests/t.rs"; echo '{}' > "$r/crates/other/tests/fixtures/a.json"
+echo '- **TP-DEMO-01** new' > "$r/docs/04-test-plan.md"; commit "$r"
+expect "TP-CI-15 tests, fixtures and test-plan additions pass the fence" 0 fence "$r" "$ISSUE" "" ""
+
+r="$(new_repo)"; sed -i.bak 's/    42/    41 + 1/' "$r/crates/demo/src/lib.rs"; rm "$r"/crates/demo/src/*.bak; commit "$r"
+expect "TP-CI-16 no linked issue fails closed" 1 fence "$r" "" "" ""
+expect "TP-CI-16 ...and so does an issue with no Allowed paths" 1 fence "$r" $'## Why\nA fix.' "" ""
+expect "TP-CI-16 ...and the PR body can't supply its own fence" 1 \
+  fence "$r" "" $'## Allowed paths\n- `**`' ""
+expect "TP-CI-16 ...nor the owner's label without a reason" 1 fence "$r" "" $'## Scope change\nnone' "scope: wide"
+expect "TP-CI-16 ...nor a reason without the owner's label" 1 fence "$r" "" "$WIDE" "bug"
+expect "TP-CI-16 ...but the label and a reason let it through" 0 fence "$r" "" "$WIDE" $'bug\nscope: wide'
+expect "TP-CI-16 scope fence: an unknown base ref fails instead of passing" 1 \
+  bash -c "cd '$r' && ISSUE_BODIES='$ISSUE' bash '$ci/scope_fence.sh' check no-such-ref"
+
+r="$(new_repo)"; echo '[workspace]' > "$r/Cargo.toml"; echo 'lock' > "$r/Cargo.lock"; commit "$r"
+expect "TP-CI-16 a Dependabot PR that only bumps dependencies needs no issue" 0 fence "$r" "" "" "" "dependabot[bot]"
+expect "TP-CI-16 ...but anyone else's does" 1 fence "$r" "" "" ""
+sed -i.bak 's/    42/    41 + 1/' "$r/crates/demo/src/lib.rs"; rm "$r"/crates/demo/src/*.bak; commit "$r"
+expect "TP-CI-16 ...and a Dependabot PR that changes code is fenced like any PR" 1 fence "$r" "" "" "" "dependabot[bot]"
+
+got="$(PR_BODY=$'Closes #21. Also fixes #4\nIssue: #7, see #99 and prefix #12' bash "$ci/scope_fence.sh" linked | tr '\n' ' ')"
+if [ "$got" = "4 7 21 " ]; then ok "TP-CI-16 the linked issues are the ones named with a keyword"; else bad "TP-CI-16 the linked issues are the ones named with a keyword (got '$got')"; fi
+
 echo "release check (the e2e build never ships, Spike S2)"
 d="$(mktemp -d)"
 printf 'some release bytes\0more bytes\n' > "$d/release"
