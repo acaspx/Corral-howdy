@@ -2,7 +2,7 @@
 
 Decided 2026-12-03 (M8 item 1):
 - Corral is given away free as a download.
-- It's signed with the owner's **personal** Apple Developer Program membership: Developer ID as Anton Castro, Team ID `66X6Y8P7K9`.
+- It's signed with Custoria Labs' Apple Developer Program membership (changed 2026-12-14; the owner is its Account Holder): Developer ID Application "Custorialabs", Team ID `Y4G4NF5SBX`.
 - It's notarized with an **App Store Connect API key**.
 - A **version tag**, once a code owner approves the `release` environment, builds it and drafts a GitHub Release. Nothing is public until the draft is published.
 
@@ -10,16 +10,17 @@ The Mac App Store isn't used for now. Its sandbox makes a child process inherit 
 
 The workflow is `.github/workflows/release.yml`. Signing also makes Corral's Shortcuts actions work on any Mac: macOS refuses an app whose signature has no Team ID ([Spike S7](spikes/S7-app-intents.md)).
 
-## Moving to an organization later
+## Changing the team later
 
-Apple can convert an individual membership to an organization one (Studio ACAS would need to be a registered company with a D-U-N-S number). Ask Apple whether the Team ID stays the same before relying on it. A new Team ID would change the signature and Keychain access, and every user would have to re-enter their keys (ADR-001).
+A new Team ID changes the signature and Keychain access, so every user would have to re-enter their keys (ADR-001). Keep the release on team `Y4G4NF5SBX` unless that's worth it.
 
 ## One-time setup
 
-1. **Developer ID certificate.**
-   - In Xcode: Settings > Accounts, select the team, then Manage Certificates > + > **Developer ID Application**.
-   - In Keychain Access, export it with its private key as a `.p12`, with a strong password.
-   - `base64 -i DeveloperID.p12 | pbcopy` copies it for the secret below. Then delete the `.p12` file.
+1. **Developer ID certificate.** Only the Account Holder can make one. Xcode may show the Account Holder as Admin and refuse, so use the website:
+   - Make a key and a signing request in a new folder with `/usr/bin/openssl genrsa` and `/usr/bin/openssl req`. Use `/usr/bin/openssl`: Homebrew's OpenSSL 3 writes `.p12` files macOS can't import.
+   - developer.apple.com > Certificates > **+** > **Developer ID Application**, upload the request, and download the `.cer`.
+   - Convert it: `/usr/bin/openssl x509 -inform DER` to a `.pem`, then `/usr/bin/openssl pkcs12 -export` with the key, to `DeveloperID.p12` with a strong password.
+   - `base64 -i DeveloperID.p12 | pbcopy` copies it for the secret below. Then delete the folder.
 2. **Notary key.**
    - In App Store Connect: Users and Access > Integrations > App Store Connect API > Team Keys, then **+**, with the **Developer** role.
    - Note the **Key ID** and the **Issuer ID**.
@@ -33,12 +34,11 @@ Apple can convert an individual membership to an organization one (Studio ACAS w
 |---|---|
 | `APPLE_CERTIFICATE` | the base64 of the `.p12` |
 | `APPLE_CERTIFICATE_PASSWORD` | its password |
-| `APPLE_SIGNING_IDENTITY` | the certificate's name, e.g. `Developer ID Application: Anton Castro (66X6Y8P7K9)` (`security find-identity -v -p codesigning` lists it) |
-| `APPLE_TEAM_ID` | `66X6Y8P7K9` |
+| `APPLE_SIGNING_IDENTITY` | the certificate's name, `Developer ID Application: Custorialabs (Y4G4NF5SBX)`; check it against the certificate's subject (`/usr/bin/openssl x509 -noout -subject`) |
+| `APPLE_TEAM_ID` | `Y4G4NF5SBX` |
 | `APPLE_API_KEY_ID` | the notary key's Key ID |
 | `APPLE_API_ISSUER` | its Issuer ID |
 | `APPLE_API_KEY_P8` | the whole text of the `.p8`, including its BEGIN and END lines |
-
 | `TAURI_SIGNING_PRIVATE_KEY` | the update signing key (step 4) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | its password |
 

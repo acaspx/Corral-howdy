@@ -115,6 +115,7 @@ export default defineConfig({
           },
           { text: "Releasing", link: "/08-releasing" },
           { text: "Security review", link: "/09-security-review" },
+          { text: "Pre-release review", link: "/10-pre-release-review" },
         ],
       },
       {
