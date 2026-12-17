@@ -129,6 +129,55 @@ jobs:
           git show "$BASE:scripts/ci/scope_guard.sh" > "$RUNNER_TEMP/scope_guard.sh"
           bash "$RUNNER_TEMP/scope_guard.sh" "$BASE"
 
+  scope-fence:
+    name: scope fence (allowed paths)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      issues: read # the linked issue's Allowed paths
+      pull-requests: read # the PR's labels and description as they are now
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      # The fence comes from the linked issue on GitHub, never from the PR (issue #21). The PR is
+      # read live, so re-running this job after the owner adds the `scope: wide` label sees it.
+      - name: run the base commit's fence against this PR
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fence="$RUNNER_TEMP/scope_fence.sh"
+          git show "$BASE:scripts/ci/scope_fence.sh" > "$fence"
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+          PR_BODY="$(jq -r '.body // ""' <<<"$pr")"
+          PR_LABELS="$(jq -r '.labels[].name' <<<"$pr")"
+          PR_AUTHOR="$(jq -r '.user.login' <<<"$pr")"
+          export PR_BODY PR_LABELS PR_AUTHOR
+          numbers="$(bash "$fence" linked)"
+          ISSUE_BODIES=""
+          for n in $numbers; do
+            issue="$(gh api "repos/$GITHUB_REPOSITORY/issues/$n")"
+            if [ "$(jq -r 'has("pull_request")' <<<"$issue")" != false ]; then
+              echo "::error::#$n is a pull request, not an issue, so it has no Allowed paths"
+              exit 1
+            fi
+            who="$(jq -r '.author_association' <<<"$issue")"
+            case "$who" in
+              OWNER|MEMBER|COLLABORATOR) ;;
+              *)
+                echo "::error::#$n wasn't written by the owner or a collaborator ($who), so its Allowed paths don't count"
+                exit 1
+                ;;
+            esac
+            body="$(jq -r '.body // ""' <<<"$issue")"
+            ISSUE_BODIES+="$body"$'\n'
+            echo "Fence from #$n"
+          done
+          export ISSUE_BODIES
+          bash "$fence" check "$BASE"
+
   security:
     name: security (cargo-deny, pnpm audit, gitleaks)
     runs-on: ubuntu-latest
