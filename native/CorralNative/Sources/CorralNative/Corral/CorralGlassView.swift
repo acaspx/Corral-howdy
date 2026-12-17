@@ -6,6 +6,7 @@
 // Status: SPIKE S5 prototype. Builds in CI; visual tuning pending. Requires macOS 26 (system Liquid Glass).
 
 import SwiftUI
+import Observation
 
 public struct CorralAgentToken: Identifiable, Equatable, Sendable {
     public enum Status: Equatable, Sendable { case available, working, paused, needsYou, done, error }
@@ -87,19 +88,22 @@ public enum CorralIntent: Equatable, Sendable {
 /// Springs drops between layouts so the shape morphs instead of jumping.
 /// Works in polar coordinates around the shape's pivot: when usage reorders the ring,
 /// drops slide AROUND the ring (shortest arc) instead of cutting across its hollow centre.
+/// Observable (#29): a view redraws only for what it reads, `blobs` and `isSettling`.
 @MainActor
-final class CorralMorph: ObservableObject {
+@Observable
+final class CorralMorph {
     struct Polar { var angle: CGFloat; var distance: CGFloat }
-    @Published private(set) var blobs: [CorralBlob] = []
-    private var targets: [String: CorralBlob] = [:]
-    private var vel: [String: (da: CGFloat, dd: CGFloat)] = [:]
-    private var lastFrame: Date?
+    private(set) var blobs: [CorralBlob] = []
+    @ObservationIgnored private var targets: [String: CorralBlob] = [:]
+    @ObservationIgnored private var vel: [String: (da: CGFloat, dd: CGFloat)] = [:]
+    @ObservationIgnored private var lastFrame: Date?
     private(set) var isSettling = false
 
-    private let stiffness = CorralMotion.liquidStiffness, damping = CorralMotion.liquidDamping   // response ≈ 0.45 s
+    @ObservationIgnored private let stiffness = CorralMotion.liquidStiffness   // response ≈ 0.45 s
+    @ObservationIgnored private let damping = CorralMotion.liquidDamping
     /// Longest step the spring takes. After a stall (sleep, a busy main thread) the morph resumes
     /// smoothly instead of jumping or blowing up (TP-SHAPE-11).
-    private let maxStep: CGFloat = 1.0 / 30.0
+    @ObservationIgnored private let maxStep: CGFloat = 1.0 / 30.0
 
     static func polar(_ p: CGPoint) -> Polar { Polar(angle: atan2(p.y, p.x), distance: hypot(p.x, p.y)) }
     static func point(_ q: Polar) -> CGPoint { CGPoint(x: q.distance * cos(q.angle), y: q.distance * sin(q.angle)) }
@@ -173,6 +177,21 @@ final class CorralMorph: ObservableObject {
     }
 }
 
+/// The layout for the shown agents, worked out when they change rather than on every morph
+/// frame (#29).
+struct CorralTarget: Equatable {
+    var blobs: [CorralBlob]
+    var canvas: CGSize
+    var pivot: CGPoint
+
+    init(_ agents: [CorralAgentToken], metrics: CorralMetrics) {
+        let layout = CorralLayout.layout(rankedIDs: agents.map(\.id), metrics: metrics)
+        blobs = layout.blobs
+        canvas = layout.canvas
+        pivot = layout.pivot
+    }
+}
+
 public struct CorralGlassView: View {
     /// Drops to show: agents in the corral, already filtered to the user's chosen set (≤ 8)
     /// and sorted most-used first by the Rust core. Rank 1 lands top-left, then clockwise.
@@ -198,7 +217,11 @@ public struct CorralGlassView: View {
     /// Space or Return opened a drop's card, or ↑ or Esc went back to the bar.
     public var onKeyboard: ((CorralKeyboard.Move) -> Void)?
 
-    @StateObject private var morph = CorralMorph()
+    @State private var morph = CorralMorph()
+    /// The layout the morph is heading for. Set in `init` and when the agents change.
+    @State private var target: CorralTarget
+    /// Drops that left, whose logos stay while their glass pinches off (TP-MOTION-13).
+    @State private var leavers = CorralLeavers()
     @State private var selection: Set<String> = []
     /// When each drop started needing you, so it pulses three times then (docs/07 §7.3).
     @State private var pulses = CorralPulseClock()
@@ -224,11 +247,10 @@ public struct CorralGlassView: View {
         self.focusRequest = focusRequest
         self.folds = folds
         self.onKeyboard = onKeyboard
+        _target = State(initialValue: CorralTarget(agents, metrics: CorralMetrics()))
     }
 
     public var body: some View {
-        let target = CorralLayout.layout(rankedIDs: agents.map(\.id), metrics: metrics)
-
         // Only tick frames while morphing or animating; idle corral costs ~0 CPU/GPU.
         TimelineView(.animation(paused: !morph.isSettling)) { context in
             let t = reduceMotion ? 0 : Float(context.date.timeIntervalSince(start))
@@ -267,9 +289,14 @@ public struct CorralGlassView: View {
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { onIntent(.summonPromptBar) }
                     .accessibilityHidden(true)
-                ForEach(morph.blobs.filter { b in agents.contains { $0.id == b.id } }) { blob in
+                ForEach(morph.blobs) { blob in
                     if let agent = agents.first(where: { $0.id == blob.id }) {
                         token(agent, blob: blob, pivot: target.pivot)
+                            // Under Reduce Motion the glass snaps, and joining and leaving drops
+                            // fade instead (`motion.fade`, TP-MOTION-01).
+                            .transition(.opacity)
+                    } else if let gone = leavers.token(blob.id) {
+                        leaving(gone, blob: blob, pivot: target.pivot)
                     }
                 }
             }
@@ -277,11 +304,20 @@ public struct CorralGlassView: View {
             .onChange(of: context.date) { _, now in morph.advance(to: now) }
         }
         .onAppear { morph.setTarget(target.blobs, reduceMotion: true) }
+        .onChange(of: agents) { old, new in
+            leavers.update(old: old, new: new)
+            leavers.prune(blobIDs: Set(morph.blobs.map(\.id)))
+        }
         .onChange(of: agents.map(\.id)) { _, _ in
             // Fires on deploy/return AND on usage reorders (same IDs, new order).
-            morph.setTarget(CorralLayout.layout(rankedIDs: agents.map(\.id), metrics: metrics).blobs,
-                            reduceMotion: reduceMotion)
+            target = CorralTarget(agents, metrics: metrics)
+            withAnimation(reduceMotion ? CorralMotion.fade.animation : nil) {
+                morph.setTarget(target.blobs, reduceMotion: reduceMotion)
+            }
             selectionChanged()
+        }
+        .onChange(of: morph.isSettling) { _, settling in
+            if !settling { leavers.prune(blobIDs: Set(morph.blobs.map(\.id))) }
         }
         .onChange(of: selection) { _, _ in selectionChanged() }
         .onChange(of: focusRequest) { _, request in
@@ -308,26 +344,12 @@ public struct CorralGlassView: View {
                 onIntent(.openAgent(id: agent.id))
             }
         } label: {
-            Group {
-                if let path = agent.logoPath, let logo = CorralLogoCache.shared.image(at: path) {
-                    // 46% of the drop, above the glass, full color (docs/07 §8.1).
-                    Image(decorative: logo, scale: 1)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: blob.radius * 2 * 0.46, height: blob.radius * 2 * 0.46)
-                        .clipShape(Circle())
-                } else if let s = agent.symbol {
-                    Image(systemName: s)
-                } else {
-                    Text(agent.monogram)
-                }
-            }
-            .font(.system(size: blob.radius * 0.55, weight: .semibold, design: .rounded))
-            .foregroundStyle(.primary.opacity(0.75))
-            .frame(width: blob.radius * 2, height: blob.radius * 2)
-            .overlay(statusRing(agent.shownStatus, radius: blob.radius, selected: selected,
+            face(agent)
+            .overlay(statusRing(agent.shownStatus, radius: metrics.blobRadius, selected: selected,
                                 pulseStart: pulses.started(agent.id)))
+            // Laid out once at the drop's size and scaled with its glass, so a morph never lays
+            // the face out again (TP-MOTION-14).
+            .scaleEffect(CorralMotion.dropScale(radius: blob.radius, base: metrics.blobRadius))
             .modifier(CorralDropSettle(folded: folds[agent.id], reduceMotion: reduceMotion))
             .contentShape(Circle())
         }
@@ -349,6 +371,41 @@ public struct CorralGlassView: View {
         .accessibilityLabel("\(agent.name), \(spokenStatus(agent)), number \(blob.rank) by use")
         .accessibilityHint("Opens the agent. Command-click to select it for the prompt bar.")
         .accessibilitySortPriority(CorralKeyboard.voiceOverPriority(rank: blob.rank))
+    }
+
+    /// A drop's logo, symbol or monogram, at the drop's full size (docs/07 §8.1).
+    @ViewBuilder
+    private func face(_ agent: CorralAgentToken) -> some View {
+        let r = metrics.blobRadius
+        Group {
+            if let path = agent.logoPath, let logo = CorralLogoCache.shared.image(at: path) {
+                // 46% of the drop, above the glass, full color (docs/07 §8.1).
+                Image(decorative: logo, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: r * 2 * 0.46, height: r * 2 * 0.46)
+                    .clipShape(Circle())
+            } else if let s = agent.symbol {
+                Image(systemName: s)
+            } else {
+                Text(agent.monogram)
+            }
+        }
+        .font(.system(size: r * 0.55, weight: .semibold, design: .rounded))
+        .foregroundStyle(.primary.opacity(0.75))
+        .frame(width: r * 2, height: r * 2)
+    }
+
+    /// A drop that left: its face shrinks and fades with its glass as it pinches off
+    /// (TP-MOTION-13, 14). Nothing to press, focus or hear: it's no longer in the corral.
+    private func leaving(_ agent: CorralAgentToken, blob: CorralBlob, pivot: CGPoint) -> some View {
+        face(agent)
+            .scaleEffect(CorralMotion.dropScale(radius: blob.radius, base: metrics.blobRadius))
+            .opacity(CorralMotion.leavingOpacity(radius: blob.radius, base: metrics.blobRadius))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .position(x: pivot.x + blob.offset.x, y: pivot.y + blob.offset.y)
     }
 
     /// A key on a focused drop. Returns whether the corral used it.
