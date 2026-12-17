@@ -87,6 +87,20 @@ public enum CorralMotion {
     public static func badgeEntryScale(reduceMotion: Bool) -> CGFloat {
         reduceMotion ? 1 : badgeScale
     }
+
+    /// How much to scale a drop's face, laid out once at `base`, so it matches its glass at
+    /// `radius` (TP-MOTION-14). A scale is a GPU transform; a font size lays text out again.
+    /// Between 0 and 2, and 1 when `base` isn't a size.
+    public static func dropScale(radius: CGFloat, base: CGFloat) -> CGFloat {
+        guard base > 0 else { return 1 }
+        return min(max(radius / base, 0), 2)
+    }
+
+    /// A leaving drop's logo fades as its glass shrinks, and is gone with it (TP-MOTION-14).
+    public static func leavingOpacity(radius: CGFloat, base: CGFloat) -> Double {
+        guard base > 0 else { return 0 }
+        return Double(min(max(radius / base, 0), 1))
+    }
 }
 
 /// The needs-you pulse (docs/07 §7.3): the ring grows to 1.06 and back, three times, 1.2 s each,
