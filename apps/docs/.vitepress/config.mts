@@ -142,6 +142,7 @@ export default defineConfig({
             link: "/spikes/S3-provider-approval-hooks",
           },
           { text: "S4 ACP and Grok Build", link: "/spikes/S4-acp-grok-build" },
+          { text: "S6 Hover card and trace tree", link: "/spikes/S6-hover-card-trace-tree" },
           { text: "S7 App Intents", link: "/spikes/S7-app-intents" },
         ],
       },
