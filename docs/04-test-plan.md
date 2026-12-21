@@ -673,8 +673,8 @@ Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None
 - **TP-EVAL-26** `reason_shows` checks the policy's reason for asking, such as the page a tainted run read, and fails naming the text it didn't find
 - **TP-EVAL-27** The eval runner's file tools follow the profile's `sandbox_roots` by the app's own rules (TP-FS-11): a delete inside asks at high risk, outside or with no folders at critical (`crates/corral-evals/tests/sandbox.rs`)
 - **TP-CI-14** A PR that changes files outside its linked issue's Allowed paths fails, listing them
-- **TP-CI-15** Tests and fixtures under an allowed path, and additions to this test plan, pass the fence
-- **TP-CI-16** No linked issue, or no Allowed paths section, fails closed; the fence is read from the issue, never the PR body. The owner lets a PR through with the `scope: wide` label plus a reason under "Scope change" (neither alone is enough). A Dependabot PR that changes only manifests, lockfiles and pinned actions needs no issue. An unknown base ref fails (`scripts/ci/scope_fence.sh`)
+- **TP-CI-15** Tests and fixtures under an allowed path, and additions to this test plan, pass the fence The docs sidebar (`apps/docs/.vitepress/config.mts`) may change when the PR also changes a doc the fence allows, since the sidebar test (TP-DOCS-01) needs each doc listed; never on its own.
+- **TP-CI-16** No linked issue, or no Allowed paths section, fails closed; the fence is read from the issue, never the PR body. The owner lets a PR through with the `scope: wide` label plus a reason under "Scope change" (neither alone is enough). A Dependabot PR that changes only manifests, lockfiles and pinned actions needs no issue. An unknown base ref fails (`scripts/ci/scope_fence.sh`) A Dependabot PR's description never links an issue (its changelogs quote other projects' issue numbers).
 - **TP-CI-17..19** The release check (`scripts/ci/no_e2e_in_release.sh`): a binary without the e2e build's mark passes, one with it fails, and a missing or unreadable binary fails instead of passing. The nightly also runs it on the e2e app it builds and fails unless it's caught
 
 ### The e2e build (Spike S2 step 4)
