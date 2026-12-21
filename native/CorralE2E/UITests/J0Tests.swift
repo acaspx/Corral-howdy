@@ -72,12 +72,18 @@ final class J0Tests: XCTestCase {
         // The pointer is still where it clicked the drop, so hovering there again sends no
         // hover. Move it away first (on 2026-11-29, run 46267654285, Esc closed the card and the
         // hover card never came; runs where the × was clicked had moved it already).
-        working.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .withOffset(CGVector(dx: 0, dy: -320))
-            .hover()
-        working.hover()
-        let first = try XCTUnwrap(try waitForText(startingWith: status, in: app, timeout: 5),
-                                  "the hover card shows the run")
+        // A synthesized hover is sometimes dropped on hosted runners (2026-12-12, run 48940033166;
+        // 2026-12-20, run 50656931782): try the move-away-and-back up to three times. A real
+        // pointer gets the card on the first try; the card's timing is TP-HOVER-01's job.
+        var shown: String?
+        for _ in 0..<3 where shown == nil {
+            working.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .withOffset(CGVector(dx: 0, dy: -320))
+                .hover()
+            working.hover()
+            shown = try waitForText(startingWith: status, in: app, timeout: 5)
+        }
+        let first = try XCTUnwrap(shown, "the hover card shows the run")
         XCTAssertTrue(first.contains("$"), "it shows the spend: \(first)")
         Thread.sleep(forTimeInterval: 2.2)
         let later = try XCTUnwrap(try text(startingWith: status, in: app),
