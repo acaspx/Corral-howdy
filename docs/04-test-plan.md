@@ -588,6 +588,8 @@ Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None
 - **TP-MOTION-12** A drop settles as its folded column lands: it dips toward 0.97 while the cards come down (until the last one lands, 180 ms in), then springs back to 1 with no bounce, never past either; the trace clock reports each column that begins to fold once, so the corral knows when; under Reduce Motion the drop doesn't scale
 - **TP-MOTION-13** A drop that leaves keeps its logo while its glass pinches off, and loses it once the glass is gone; one that comes back first is a drop again. Leavers are bounded, and duplicate IDs never trap (`CorralLeavers`, issue #29)
 - **TP-MOTION-14** A drop's face is laid out once at the drop's size and scaled with its glass (`CorralMotion.dropScale`), so a morph never lays text out again; a leaving logo fades as its glass shrinks (`CorralMotion.leavingOpacity`)
+- **TP-MOTION-15** The run card's status line splits into what changes with the state and the spend, when it shows one, and reads the same as before. It swaps when the state changes, never when the time ticks (`CorralCardModel.statusLead`, `statusSpend`, `statusPhase`)
+- **TP-MOTION-16** A new state blurs the status line in, adapted from transitions.dev's "Text states swap", and a new spend rolls only the digits that changed, from its "Number pop-in" without the bounce. Both run on `motion.swap`; under Reduce Motion both fade on `motion.fade`
 - **TP-PLAY-01** The desktop playground builds in CI against the current `CorralNative` library
 - **TP-PLAY-02** The playground clamps `--agents` to 0–12 and puts the corral back at bottom center when displays change
 
