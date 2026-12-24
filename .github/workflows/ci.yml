@@ -31,9 +31,12 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # lint and test run on Linux: hosted Macs are scarce, and from 2026-12-15 about one Mac job in
+  # five was cancelled after queueing 15 minutes without a machine. What only macOS builds or runs
+  # (the desktop app, the Keychain, process limits) is linted and tested in `native` instead.
   lint:
     name: lint (fmt, clippy, typecheck, eslint)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install && rustup show active-toolchain
@@ -47,13 +50,12 @@ jobs:
       - run: pnpm -r lint
       # The Tauri shell embeds the built frontend, so build it before clippy compiles the workspace.
       - run: pnpm -r build
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      # The e2e build the nightly drives (Spike S2): fake providers, keys in memory.
-      - run: cargo clippy -p corral-desktop --features e2e --all-targets -- -D warnings
+      # The desktop app needs macOS; `native` lints it.
+      - run: cargo clippy --workspace --exclude corral-desktop --all-targets -- -D warnings
 
   test:
     name: test (Rust + TS)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     needs: lint
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,8 +66,11 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
-      - run: cargo test --workspace
-      - run: cargo test -p corral-desktop --features e2e --test e2e_build
+      # The desktop app needs macOS; `native` tests it, and runs the whole workspace there too.
+      # TP-ACP-20 (resource limits) is skipped here: it tests how macOS enforces an agent's limits,
+      # and on hosted Linux runners its processes outlive the test (2026-12-24, #258). `native`
+      # runs it on macOS for every PR.
+      - run: cargo test --workspace --exclude corral-desktop -- --skip tp_acp_20
       - run: pnpm -r test
 
   eval-gate:
@@ -113,6 +118,14 @@ jobs:
       # The e2e build swaps the corral's agents and logos for fakes (src/surface.rs).
       - run: cargo clippy -p corral-desktop --features native,e2e --all-targets -- -D warnings
       - run: cargo test -p corral-desktop --features native
+      # Moved here from lint and test, so one Mac job covers everything macOS-specific: the
+      # desktop app's default and e2e builds, the Keychain store, and the process-limit tests,
+      # which behave differently on macOS than on Linux.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The e2e build the nightly drives (Spike S2): fake providers, keys in memory.
+      - run: cargo clippy -p corral-desktop --features e2e --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo test -p corral-desktop --features e2e --test e2e_build
 
   scope-guard:
     name: scope guard (test changes need a reason)
