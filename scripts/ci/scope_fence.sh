@@ -2,7 +2,7 @@
 # Scope fence for PRs (AGENTS.md rule 2; docs/06-loop-engineering.md §3; TP-CI-14..16; issue #21).
 #
 # A PR may change only the paths its linked issue lists under "## Allowed paths", plus tests,
-# fixtures and docs/04-test-plan.md. Anything else fails, listing the files. With no linked issue,
+# fixtures and docs/04-test-plan.md, and the docs sidebar when it lists a doc the fence allows. Anything else fails, listing the files. With no linked issue,
 # or one with no Allowed paths, it fails closed. The owner can let a PR through anyway with the
 # `scope: wide` label and a reason under "## Scope change" in the PR description.
 #
@@ -22,9 +22,13 @@
 set -euo pipefail
 
 OVERRIDE_LABEL="scope: wide"
+SIDEBAR="apps/docs/.vitepress/config.mts"
 
 # The issue numbers a PR body links with a closing keyword or "Issue:"/"Refs", one per line.
+# A Dependabot PR's description is upstream changelogs, which quote other projects' issue
+# numbers ("Fixes #12"), so it never links one of ours (TP-CI-16).
 linked() {
+  if [ "${PR_AUTHOR:-}" = "dependabot[bot]" ]; then return 0; fi
   printf '%s\n' "${PR_BODY:-}" | awk '
     {
       line = tolower($0)
@@ -143,15 +147,21 @@ check() {
     exit 1
   fi
 
-  local outside=() f p ok
+  local outside=() f p ok sidebar=0 allowed_doc=0
   while IFS= read -r f; do
     if [ -z "$f" ] || always_allowed "$f"; then continue; fi
+    # The docs sidebar is judged after the loop: it's allowed when it lists a doc the fence allows.
+    if [ "$f" = "$SIDEBAR" ]; then sidebar=1; continue; fi
     ok=0
     while IFS= read -r p; do
       if [ -n "$p" ] && inside "$f" "$p"; then ok=1; break; fi
     done <<<"$patterns"
     if [ "$ok" = 0 ]; then outside+=("$f"); fi
+    if [ "$ok" = 1 ] && [[ "$f" == docs/*.md ]]; then allowed_doc=1; fi
   done <<<"$files"
+  # TP-CI-15: the sidebar test (TP-DOCS-01) needs every doc listed, so a PR allowed to add or
+  # rename a doc may list it. On its own, the sidebar is outside the fence like any file.
+  if [ "$sidebar" = 1 ] && [ "$allowed_doc" = 0 ]; then outside+=("$SIDEBAR"); fi
 
   if [ "${#outside[@]}" -eq 0 ]; then
     echo "scope-fence: every change is inside the issue's Allowed paths, or is a test or fixture."
