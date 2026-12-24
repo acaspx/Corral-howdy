@@ -160,6 +160,16 @@ expect "TP-CI-16 ...and a Dependabot PR that changes code is fenced like any PR"
 got="$(PR_BODY=$'Closes #21. Also fixes #4\nIssue: #7, see #99 and prefix #12' bash "$ci/scope_fence.sh" linked | tr '\n' ' ')"
 if [ "$got" = "4 7 21 " ]; then ok "TP-CI-16 the linked issues are the ones named with a keyword"; else bad "TP-CI-16 the linked issues are the ones named with a keyword (got '$got')"; fi
 
+r="$(new_repo)"; mkdir -p "$r/docs/spikes" "$r/apps/docs/.vitepress"; echo "# S9" > "$r/docs/spikes/S9-x.md"
+echo 'export default {}' > "$r/apps/docs/.vitepress/config.mts"; commit "$r"
+SPIKE=$'## Allowed paths\n- `docs/spikes/S9-*.md`'
+expect "TP-CI-15 the docs sidebar may list a doc the issue allows" 0 fence "$r" "$SPIKE" "" ""
+r="$(new_repo)"; mkdir -p "$r/apps/docs/.vitepress"; echo 'export default {}' > "$r/apps/docs/.vitepress/config.mts"; commit "$r"
+expect "TP-CI-15 ...but not on its own" 1 fence "$r" "$SPIKE" "" ""
+
+got="$(PR_AUTHOR='dependabot[bot]' PR_BODY=$'Bumps x.\nFixes #12. Closes #4' bash "$ci/scope_fence.sh" linked | tr '\n' ' ')"
+if [ -z "$got" ]; then ok "TP-CI-16 a Dependabot changelog never links one of our issues"; else bad "TP-CI-16 a Dependabot changelog never links one of our issues (got '$got')"; fi
+
 echo "release check (the e2e build never ships, Spike S2)"
 d="$(mktemp -d)"
 printf 'some release bytes\0more bytes\n' > "$d/release"
