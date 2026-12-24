@@ -1,6 +1,4 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import type { OnboardingStatus } from "./bindings";
 import {
   claudeCodeApi,
@@ -13,6 +11,7 @@ import {
 import { KeyIntake } from "./KeyIntake";
 import type { KeyApi, Provider } from "./keys";
 import type { OnboardingApi } from "./onboardingApi";
+import motionCss from "./motion.css?raw";
 import { Welcome } from "./Welcome";
 
 // TP-ONB-12..14, TP-SETUP-07: the transitions adapted from transitions.dev (src/motion.css).
@@ -161,10 +160,10 @@ describe("Transitions", () => {
   });
 
   it("TP-SETUP-07 the transitions read only Glaze's tokens, and stand still under Reduce Motion", () => {
-    const css = readFileSync(resolve(__dirname, "motion.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = motionCss.replace(/\/\*[\s\S]*?\*\//g, "");
     // No raw durations or lengths: each comes from a Glaze token, which Reduce Motion zeroes.
     expect(css.match(/\b\d+(\.\d+)?m?s\b/g)).toBeNull();
-    expect((css.match(/\b\d+(\.\d+)?px\b/g) ?? []).filter((v) => v !== "0px")).toEqual([]);
+    expect((css.match(/\b\d+(\.\d+)?px\b/g) ?? []).filter((v: string) => v !== "0px")).toEqual([]);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation: none/);
     // Nothing springs (Glaze foundations: motion).
     expect(css).not.toMatch(/cubic-bezier/);

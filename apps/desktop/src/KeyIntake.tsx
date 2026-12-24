@@ -13,6 +13,7 @@ import {
   ItemTitle,
 } from "@/components/glaze/ui/item";
 import { NativeSelect } from "@/components/glaze/ui/select";
+import { ConnectedCheck, useShake } from "./motion";
 import {
   PROVIDERS,
   errorText,
@@ -37,6 +38,9 @@ export function KeyIntake({ api = keyApi }: { api?: KeyApi }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The provider refused the last key: the field stays marked until it's typed again (TP-SETUP-07). */
+  const [rejected, setRejected] = useState(false);
+  const { props: shakeBox, shake } = useShake();
   const headingId = useId();
 
   useEffect(() => {
@@ -53,6 +57,7 @@ export function KeyIntake({ api = keyApi }: { api?: KeyApi }) {
   async function typed(value: string) {
     setDraft(value);
     setNotice(null);
+    setRejected(false);
     if (value.trim() === "") {
       setGuess(null);
       setProvider("");
@@ -91,6 +96,8 @@ export function KeyIntake({ api = keyApi }: { api?: KeyApi }) {
       );
     } catch (e: unknown) {
       setError(errorText(e));
+      setRejected(true);
+      shake();
     } finally {
       setProvider("");
       setBusy(false);
@@ -131,13 +138,17 @@ export function KeyIntake({ api = keyApi }: { api?: KeyApi }) {
           <form onSubmit={connect} className="flex flex-wrap items-end gap-3">
             <Field className="min-w-0 flex-1 basis-64">
               <FieldLabel>API key</FieldLabel>
-              <Input
-                mode="password"
-                autoComplete="off"
-                value={draft}
-                onChange={(e) => void typed(e.target.value)}
-                disabled={busy}
-              />
+              {/* The box that shakes when the key is refused (TP-SETUP-07). */}
+              <div {...shakeBox}>
+                <Input
+                  mode="password"
+                  autoComplete="off"
+                  value={draft}
+                  onChange={(e) => void typed(e.target.value)}
+                  disabled={busy}
+                  aria-invalid={rejected || undefined}
+                />
+              </div>
             </Field>
             <Field className="w-40">
               <FieldLabel>Provider</FieldLabel>
@@ -200,7 +211,7 @@ export function KeyIntake({ api = keyApi }: { api?: KeyApi }) {
         )}
       </Card>
       {notice && (
-        <Alert status="ok">
+        <Alert status="ok" icon={<ConnectedCheck />}>
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       )}

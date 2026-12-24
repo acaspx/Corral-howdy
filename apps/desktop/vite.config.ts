@@ -13,7 +13,8 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
-    // The stylesheet as written, for the focus-ring check (src/a11y.test.tsx, TP-A11Y-06).
-    css: { include: [/\/src\/components\/glaze\/(base|tokens|styles)\.css\?raw$/] },
+    // Stylesheets as written: the focus-ring check (src/a11y.test.tsx, TP-A11Y-06) and the
+    // transitions' tokens check (src/Transitions.test.tsx, TP-SETUP-07).
+    css: { include: [/\/src\/components\/glaze\/(base|tokens|styles)\.css\?raw$/, /\/src\/motion\.css\?raw$/] },
   },
 });

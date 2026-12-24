@@ -14,6 +14,7 @@ import type { ClaudeCodeApi } from "./claudeCodeApi";
 import { CustomAgents } from "./CustomAgents";
 import type { CustomAgentsApi } from "./customAgentsApi";
 import { KeyIntake } from "./KeyIntake";
+import { ConnectedCheck, Step, useShake, type StepSide } from "./motion";
 import { errorText, providerName, type KeyApi, type Provider } from "./keys";
 import {
   CHOICES,
@@ -60,6 +61,8 @@ export function Welcome({
   const [error, setError] = useState<string | null>(null);
   /** The corral couldn't be checked: Try again asks once more (TP-ONB-11). */
   const [checkFailed, setCheckFailed] = useState(false);
+  /** The side the next step comes in from (TP-ONB-14). */
+  const [side, setSide] = useState<StepSide>("end");
   const titleId = useId();
   const pickId = useId();
 
@@ -154,7 +157,13 @@ export function Welcome({
         <RadioGroup
           aria-label="Agents"
           value={choice?.id ?? null}
-          onValueChange={(id) => setChoice(CHOICES.find((c) => c.id === id) ?? null)}
+          onValueChange={(id) => {
+            const next = CHOICES.find((c) => c.id === id) ?? null;
+            // A choice further up the list comes in from the start side (TP-ONB-14).
+            const up = choice !== null && next !== null && CHOICES.indexOf(next) < CHOICES.indexOf(choice);
+            setSide(up ? "start" : "end");
+            setChoice(next);
+          }}
         >
           {CHOICES.map((c) => (
             <RadioGroupOption key={c.id} value={c.id} label={c.name} description={c.runsOn} />
@@ -163,20 +172,23 @@ export function Welcome({
       </section>
 
       {choice && (
-        <Connect
-          key={choice.id}
-          choice={choice}
-          onboardingApi={onboardingApi}
-          keyApi={keyApi}
-          planApi={planApi}
-          claudeCodeApi={claudeCodeApi}
-          customApi={customApi}
-          onConnected={() => void look()}
-        />
+        <Step key={choice.id} from={side}>
+          <Connect
+            choice={choice}
+            onboardingApi={onboardingApi}
+            keyApi={keyApi}
+            planApi={planApi}
+            claudeCodeApi={claudeCodeApi}
+            customApi={customApi}
+            onConnected={() => void look()}
+          />
+        </Step>
       )}
 
       {status && status.agents.length > 0 && (
-        <FirstTask status={status} onboardingApi={onboardingApi} onDone={onDone} />
+        <Step from="end">
+          <FirstTask status={status} onboardingApi={onboardingApi} onDone={onDone} />
+        </Step>
       )}
     </div>
   );
@@ -262,7 +274,7 @@ function PlanSignIn({ planApi, onConnected }: { planApi: ChatGptApi; onConnected
           </Button>
         </div>
         {email && (
-          <Alert status="ok">
+          <Alert status="ok" icon={<ConnectedCheck />}>
             <AlertDescription>Signed in as {email}.</AlertDescription>
           </Alert>
         )}
@@ -296,6 +308,9 @@ function KeyForm({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The provider refused the last key: the field stays marked until it's typed again (TP-ONB-12). */
+  const [rejected, setRejected] = useState(false);
+  const { props: shakeBox, shake } = useShake();
   const name = providerName(provider);
   // GPT's key is the second way in; everywhere else it's the way.
   const second = choice.id === "gpt";
@@ -314,6 +329,7 @@ function KeyForm({
   async function typed(value: string) {
     setDraft(value);
     setNotice(null);
+    setRejected(false);
     if (value.trim() === "") {
       setOther(null);
       return;
@@ -352,6 +368,8 @@ function KeyForm({
       onConnected();
     } catch (e: unknown) {
       setError(errorText(e));
+      setRejected(true);
+      shake();
     } finally {
       setBusy(false);
     }
@@ -376,14 +394,17 @@ function KeyForm({
         <form onSubmit={(e) => void connect(e)} className="flex flex-wrap items-end gap-3">
           <Field className="min-w-0 flex-1 basis-64">
             <FieldLabel>{name} API key</FieldLabel>
-            <Input
-              mode="password"
-              autoComplete="off"
-              value={draft}
-              onChange={(e) => void typed(e.target.value)}
-              disabled={busy}
-              aria-invalid={other !== null || undefined}
-            />
+            {/* The box that shakes when the key is refused (TP-ONB-12). */}
+            <div {...shakeBox}>
+              <Input
+                mode="password"
+                autoComplete="off"
+                value={draft}
+                onChange={(e) => void typed(e.target.value)}
+                disabled={busy}
+                aria-invalid={other !== null || rejected || undefined}
+              />
+            </div>
             {/* Another provider's key marks the field itself, and says so in its line. */}
             <FieldDescription className={other ? "text-fail-text" : undefined}>{hint}</FieldDescription>
           </Field>
@@ -398,7 +419,7 @@ function KeyForm({
           </Button>
         </form>
         {notice && (
-          <Alert status="ok">
+          <Alert status="ok" icon={<ConnectedCheck />}>
             <AlertDescription>{notice}</AlertDescription>
           </Alert>
         )}
