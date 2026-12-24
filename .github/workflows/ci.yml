@@ -67,7 +67,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
       # The desktop app needs macOS; `native` tests it, and runs the whole workspace there too.
-      - run: cargo test --workspace --exclude corral-desktop
+      # TP-ACP-20 (resource limits) is skipped here: it tests how macOS enforces an agent's limits,
+      # and on hosted Linux runners its processes outlive the test (2026-12-24, #258). `native`
+      # runs it on macOS for every PR.
+      - run: cargo test --workspace --exclude corral-desktop -- --skip tp_acp_20
       - run: pnpm -r test
 
   eval-gate:
