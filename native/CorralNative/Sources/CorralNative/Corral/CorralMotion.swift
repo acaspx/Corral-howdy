@@ -54,6 +54,36 @@ public enum CorralMotion {
     /// A done or error badge pops in from this scale.
     public static let badgeScale: CGFloat = 0.9
 
+    /// How the card's status line changes to a new state (TP-MOTION-16).
+    public enum StatusSwap: Equatable, Sendable {
+        /// transitions.dev "Text states swap": the new line blurs in as the old one blurs out.
+        case blurReplace
+        /// Reduce Motion: a crossfade.
+        case fade
+    }
+
+    /// How the status line's spend changes (TP-MOTION-16).
+    public enum SpendChange: Equatable, Sendable {
+        /// transitions.dev "Number pop-in", without the bounce: only the digits that changed roll.
+        case numeric
+        /// Reduce Motion: a crossfade.
+        case fade
+    }
+
+    public static func statusSwap(reduceMotion: Bool) -> StatusSwap {
+        reduceMotion ? .fade : .blurReplace
+    }
+
+    public static func spendChange(reduceMotion: Bool) -> SpendChange {
+        reduceMotion ? .fade : .numeric
+    }
+
+    /// Both run on `motion.swap`, or `motion.fade` under Reduce Motion. No spring: only the
+    /// liquid springs (docs/07 §7).
+    public static func statusTiming(reduceMotion: Bool) -> Timing {
+        reduceMotion ? fade : swap
+    }
+
     /// The brand's ease-out at `t` (0 to 1, clamped): `cubic-bezier(0.23, 1, 0.32, 1)`, solved for
     /// x by bisection, for motion drawn frame by frame (the trace column, TP-MOTION-07).
     public static func eased(_ t: Double) -> Double {

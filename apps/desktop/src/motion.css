@@ -1,0 +1,79 @@
+/*
+ * Corral's transitions beyond Glaze's own, adapted from transitions.dev (free transitions,
+ * licensed for use in products: https://transitions.dev/terms.html). Each keeps the
+ * transition's shape but reads Glaze's motion and space tokens, so the dark theme, Reduce Motion
+ * and [data-force-reduced-motion] all apply. Glaze's tokens.css sets --dur-press, --dur-state and
+ * --dur-slide to 0ms under Reduce Motion, which turns each animation below into its end state at
+ * once. Nothing here springs (Glaze foundations: motion): where transitions.dev overshoots, this
+ * eases out.
+ */
+
+/*
+ * transitions.dev 12, "Error state shake": a rejected key shakes its field once. 80, 60, 80 and
+ * 60 ms legs (2/3 and 1/2 of --dur-press), 6 px out and a 4 px overshoot. The field's own
+ * aria-invalid line carries the error; the shake only draws the eye to it, so there's no
+ * auto-revert.
+ */
+.corral-shake.is-shaking {
+  animation: corral-shake calc(var(--dur-press) * 7 / 3) linear;
+}
+@keyframes corral-shake {
+  0% { transform: translateX(0); animation-timing-function: var(--ease-out); }
+  28.57% { transform: translateX(var(--space-1-5)); animation-timing-function: var(--ease-out); }
+  57.14% { transform: translateX(calc(var(--space-1-5) * -1)); animation-timing-function: var(--ease-out); }
+  78.57% { transform: translateX(var(--space-1)); animation-timing-function: var(--ease-out); }
+  100% { transform: translateX(0); }
+}
+
+/*
+ * transitions.dev 10, "Success check": when an agent connects, the check in its line fades in,
+ * turns upright, sharpens and settles, over three --dur-state (480 ms). Scaled to Glaze's 14 px
+ * glyph: 8 px of rise and 4 px of blur.
+ */
+.corral-check {
+  display: inline-flex;
+  transform-origin: center;
+}
+.corral-check[data-state="in"] {
+  animation:
+    corral-check-fade calc(var(--dur-state) * 3) var(--ease-out) both,
+    corral-check-turn calc(var(--dur-state) * 3) var(--ease-out) both,
+    corral-check-sharpen calc(var(--dur-state) * 3) var(--ease-out) both,
+    corral-check-rise calc(var(--dur-state) * 3) var(--ease-out) both;
+}
+@keyframes corral-check-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes corral-check-turn { from { rotate: 80deg; } to { rotate: 0deg; } }
+@keyframes corral-check-sharpen { from { filter: blur(var(--space-1)); } to { filter: blur(0); } }
+@keyframes corral-check-rise { from { translate: 0 var(--space-2); } to { translate: 0 0; } }
+
+/*
+ * transitions.dev 8, "Page side-by-side", entry only: each welcome step slides 8 px in from the
+ * side it comes from, fading and sharpening, over --dur-slide. A choice further down the list
+ * comes in from the end side, one further up from the start side, and a step that follows comes
+ * in from the end.
+ */
+.corral-step {
+  --corral-step-x: 0px;
+  --corral-step-dir: 1;
+  animation:
+    corral-step-fade var(--dur-slide) var(--ease-out) both,
+    corral-step-sharpen var(--dur-slide) var(--ease-out) both,
+    corral-step-slide var(--dur-slide) var(--ease-out) both;
+}
+.corral-step[data-from="end"] { --corral-step-x: var(--space-2); }
+.corral-step[data-from="start"] { --corral-step-x: calc(var(--space-2) * -1); }
+/* The end side is the left in a right-to-left layout. */
+.corral-step:dir(rtl) { --corral-step-dir: -1; }
+@keyframes corral-step-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes corral-step-sharpen { from { filter: blur(var(--space-0-5)); } to { filter: blur(0); } }
+@keyframes corral-step-slide {
+  from { translate: calc(var(--corral-step-x) * var(--corral-step-dir)) 0; }
+  to { translate: 0 0; }
+}
+
+/* Belt and braces for Reduce Motion, on top of the zeroed tokens. */
+@media (prefers-reduced-motion: reduce) {
+  .corral-shake.is-shaking,
+  .corral-check[data-state="in"],
+  .corral-step { animation: none; }
+}

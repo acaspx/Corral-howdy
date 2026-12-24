@@ -22,6 +22,7 @@ public struct CorralCardView: View {
 
     let model: CorralCardModel
     let pinned: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Bumped by the controller once the card's window is key, to put the cursor in the field.
     let focusRequest: Int
     let onButton: (CorralCardModel.Button) -> Void
@@ -87,7 +88,7 @@ public struct CorralCardView: View {
                 .foregroundStyle(Self.ink)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(model.status)
+            statusLine
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(Self.ink.opacity(0.6))
             if let progress = model.progress {
@@ -187,6 +188,45 @@ public struct CorralCardView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Self.ink.opacity(0.6))
+    }
+
+    /// The status line (TP-MOTION-15, 16), adapted from transitions.dev: a new state blurs the
+    /// line in ("Text states swap"), and a new spend rolls only the digits that changed ("Number
+    /// pop-in", without the bounce). Time ticking within a state moves nothing. Read as one line.
+    private var statusLine: some View {
+        let timing = CorralMotion.statusTiming(reduceMotion: reduceMotion).animation
+        return ZStack(alignment: .leading) {
+            HStack(spacing: 0) {
+                Text(model.statusLead)
+                if let spend = model.statusSpend {
+                    Text(" · ")
+                    Text(spend)
+                        .contentTransition(spendTransition)
+                        .animation(timing, value: spend)
+                }
+            }
+            .id(model.statusPhase)
+            .transition(statusTransition)
+        }
+        .animation(timing, value: model.statusPhase)
+        // One static text with the whole line, as before the split (the e2e journeys read it).
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(model.status)
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    private var statusTransition: AnyTransition {
+        switch CorralMotion.statusSwap(reduceMotion: reduceMotion) {
+        case .blurReplace: AnyTransition(.blurReplace)
+        case .fade: .opacity
+        }
+    }
+
+    private var spendTransition: ContentTransition {
+        switch CorralMotion.spendChange(reduceMotion: reduceMotion) {
+        case .numeric: .numericText()
+        case .fade: .opacity
+        }
     }
 
     /// A segment per subtask, then the "Now:" line (docs/07 §8.2 item 4, TP-HOVER-03).

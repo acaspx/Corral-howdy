@@ -163,6 +163,17 @@ public struct CorralCardModel: Equatable, Sendable {
     public var headline: String
     /// Where the run stands, with elapsed time and spend from the core.
     public var status: String
+    /// The spend at the end of `status`, when it shows one: it rolls its digits when it changes
+    /// (TP-MOTION-15, 16). Nil when the line has no spend, or a plan's progress line shows it.
+    public var statusSpend: String? = nil
+    /// The run's state: the status line swaps in when this changes, not when its time ticks.
+    /// Nil for a card with no run.
+    public var statusPhase: CorralRunCard.Status? = nil
+    /// `status` without its spend.
+    public var statusLead: String {
+        guard let spend = statusSpend, status.hasSuffix(" · \(spend)") else { return status }
+        return String(status.dropLast(spend.count + 3))
+    }
     /// The answer (agent text: already cleaned and capped by the core and the bridge).
     public var answer: String?
     public var answerTruncated: Bool
@@ -261,16 +272,21 @@ public struct CorralCardModel: Equatable, Sendable {
         let time = Self.duration(ms: card.elapsedMs)
         // "2 of 5", while the plan has a current subtask.
         let place = card.plan.flatMap { plan in plan.step.map { "\($0) of \(plan.total)" } }
-        status = switch card.status {
-        case .queued: "Waiting to start"
-        case .working: place.map { "Step \($0) · \(time)" } ?? "Working · \(time) · \(card.spend)"
-        case .pausing: "Pausing after this step · \(time)"
-        case .paused: place.map { "Paused · step \($0)" } ?? "Paused · \(time) · \(card.spend)"
-        case .needsYou: place.map { "Needs your approval · step \($0)" } ?? "Needs your approval · \(time)"
-        case .done: "Done in \(time) · \(card.spend)"
-        case .error: "Didn't finish · \(time)"
-        case .stopped: "Stopped after \(time)"
+        // The line, and the spend at its end when it shows one (TP-MOTION-15).
+        func parts(_ lead: String, spend: String? = nil) -> (lead: String, spend: String?) { (lead, spend) }
+        let line = switch card.status {
+        case .queued: parts("Waiting to start")
+        case .working: place.map { parts("Step \($0) · \(time)") } ?? parts("Working · \(time)", spend: card.spend)
+        case .pausing: parts("Pausing after this step · \(time)")
+        case .paused: place.map { parts("Paused · step \($0)") } ?? parts("Paused · \(time)", spend: card.spend)
+        case .needsYou: parts(place.map { "Needs your approval · step \($0)" } ?? "Needs your approval · \(time)")
+        case .done: parts("Done in \(time)", spend: card.spend)
+        case .error: parts("Didn't finish · \(time)")
+        case .stopped: parts("Stopped after \(time)")
         }
+        status = line.spend.map { "\(line.lead) · \($0)" } ?? line.lead
+        statusSpend = line.spend
+        statusPhase = card.status
         progress = card.plan.map { Progress($0, time: time, spend: card.spend) }
         answer = card.answer
         answerTruncated = card.answerTruncated
