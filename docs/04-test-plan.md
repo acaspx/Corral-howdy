@@ -488,6 +488,9 @@ Decided 2026-12-02: until onboarding is done, the main window shows a welcome fl
 - **TP-ONB-09** The first task is filled in ("Tell me what you can do in Corral, in three lines."), editable, and asks which agent when there are several; once sent the flow says where to watch it; a refused one says why and stays
 - **TP-ONB-10** The window shows the flow until onboarding is done, and the settings page once it is, or if the core can't say; Skip setup finishes it (`apps/desktop/src/App.onboarding.test.tsx`)
 - **TP-ONB-11** When the corral can't be checked, the flow says why and Try again asks once more
+- **TP-ONB-12** A rejected key shakes its field once (transitions.dev "Error state shake", `src/motion.css`), and the field stays marked invalid until the key is typed again
+- **TP-ONB-13** When an agent connects, its line opens with the drawn check (transitions.dev "Success check"): hidden from screen readers, and only on success
+- **TP-ONB-14** Each welcome step slides in from the side it comes from (transitions.dev "Page side-by-side", entry only): a choice further down the list from the end side, one further up from the start side, and the first task from the end side
 - **TP-SPEND-01** The main window's Spend section lists each agent's spend this month against its monthly cap (its own, or the default) and the total against the cap for all agents; GPT on the ChatGPT plan has no dollar cap; spend the corral hasn't counted yet says so (`apps/desktop/src/Spend.test.tsx`)
 - **TP-SPEND-02** A failed load says why, and Refresh loads again
 
@@ -598,6 +601,7 @@ Decided 2026-12-02: Open Corral, Stop all agents and Get an agent's status. None
 - **TP-SETUP-05** One key field takes any provider's key: the core suggests the provider from the key's prefix (`xai-`, `sk-ant-`, `sk-proj-`/`sk-`), asks when the key doesn't say, and the user can change it; the provider's check (TP-SETUP-02) has the last word, and a refused or unchecked key is never stored
 - **TP-SETUP-04** Launch-only apps (consumer Muse, dots) are labelled "not supervised" and never show approval controls
 - **TP-SETUP-06** A key's ID or a shortened copy of a key (as a console's key list shows them) is caught before anything is sent or stored, and the message says what to copy instead, without quoting what was pasted
+- **TP-SETUP-07** In the settings, a rejected key shakes its field and a connected one gets the check, as in TP-ONB-12, 13. The transitions read only Glaze's tokens (no raw durations or lengths, nothing springs), so Reduce Motion stills them, with a `prefers-reduced-motion` guard as well
 
 ### Walking skeleton (before M2)
 - **TP-SKEL-01** The xAI key is read from the Keychain at request time; with no key, deploy is refused with "Add your xAI key" and nothing is sent
