@@ -167,10 +167,18 @@ The corral is glanced at all day, so motion has to earn its place: it shows a **
 | Hover card closes | Opacity only (`motion.exit`), after the 260 ms grace | Same |
 | Moving to another drop with a card open | No second intent delay. The card **retargets** to the new drop with a short spring (`motion.retarget`) and its content crossfades (`motion.swap`) | Content swaps; card jumps |
 | Card content changes state (working → needs you → done) | Crossfade with a 2 pt blur so the two states read as one change (`motion.swap`) | Crossfade without blur |
+| Status line changes | A new state blurs the line in (transitions.dev's "Text states swap"); a new spend rolls only the digits that changed (its "Number pop-in", without the bounce). Both on `motion.swap`. The time ticking within a state moves nothing (TP-MOTION-15, 16) | Both crossfade (`motion.fade`) |
 | Task starts | The trace column builds up from the drop: wire draws upward (trim 0→1), then prompt pill, task card and subtask stack enter in that order, 50 ms apart, each rising 8 pt (`motion.enter`). The working ring fades in (`motion.fade`) | Column fades in as one |
 | Subtask advances | The finished card fades and lifts 6 pt (`motion.exit`); the next card rises from its peek position (`motion.retarget`). Interruptible: a fast run of steps retargets, it never queues | Text swaps in place |
 | Done, Send back, Recall-all | The column folds down into its drop: cards drop 8 pt and fade, top first, 30 ms apart (`motion.exit`); the drop settles from 0.97 to 1 as they land | Column fades out |
 | Done or error badge | Pops in from 0.9 with opacity (`motion.enter`) | Fades in |
+
+The settings and welcome window (React, Glaze) adds three transitions from transitions.dev in `apps/desktop/src/motion.css`, each read from Glaze's motion and space tokens so Reduce Motion stills them, and none springing:
+- a rejected key shakes its field once ("Error state shake", TP-ONB-12);
+- an agent's connected line opens with the drawn check ("Success check", TP-ONB-13);
+- each welcome step slides in from the side it comes from ("Page side-by-side", TP-ONB-14).
+
+transitions.dev's free transitions are licensed for use in products (https://transitions.dev/terms.html). They may not be redistributed as a library.
 
 ### 7.3 Continuous motion (the only motion that runs on its own)
 | Moment | Motion | Reduce Motion |
